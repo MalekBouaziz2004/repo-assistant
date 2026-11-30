@@ -12,7 +12,7 @@ Die Umsetzung beginnt mit einem README im Terminal und wächst anhand gemessener
 - [x] Meilenstein 1 — README einlesen und Abschnitte anzeigen
 - [x] Meilenstein 2 — Suche und Referenzfragen
 - [x] Meilenstein 3 — KI-Antwort mit Quellen (offline implementiert; Live-Prüfung offen)
-- [ ] Meilenstein 4 — Mehrere öffentliche GitHub-Projekte
+- [x] Meilenstein 4 — Mehrere öffentliche GitHub-Projekte
 - [ ] Meilenstein 5 — Qualität vergleichen und Portfolio-Demo
 
 ## Meilenstein 1 — Dokumente verstehen
@@ -92,6 +92,12 @@ Der reproduzierbare Befehl `python -m repo_assistant.cli --evaluate` prüfte zue
 **Fertig**, wenn mindestens zwei Projekte unterscheidbare Quellen liefern und ein Dokumentwechsel über Commit und erneuten Import nachvollziehbar ist.
 
 **Übung** — Stelle dieselbe Frage einmal für ein einzelnes Repository und einmal für den gesamten Bestand.
+
+**Verifizierter Stand nach M4 am 30. November 2026:** `--import-repo owner/name` nutzt die unauthentifizierte öffentliche GitHub-REST-API. Ohne Pfad wird das bevorzugte README über `/readme?ref=<commit>` ermittelt; mit `--readme-path` wird die angegebene Datei über `/contents/<path>?ref=<commit>` geladen. Beide Wege ermitteln vorher den Commit des Standardbranchs und pinnen den Inhalt auf seine vollständige SHA. Importierte Dateien werden nach geprüftem Git-Blob-Hash unter `data/imports/objects/` gespeichert. Ein atomisch ersetztes `manifest.json` hält einen aktiven Eintrag pro Repository. Bei Abruf- und Schreibfehlern bleibt die letzte vollständige Manifestversion verwendbar; ein gescheitertes Update mit erkanntem neuem Remote-Commit markiert den lokalen Stand als veraltet. Die Offline-Suche meldet ausdrücklich, dass sie den aktuellen Remote-Stand nicht erneut geprüft hat.
+
+**Live-Verifikation am 30. November 2026:** Ohne Anmeldung wurden `pallets/flask` (Commit `49943b5a94413a530761350f04e896f76e8d620e`, Blob `64f56cac4f9d60020a39b9c2f803b1846796cf6d`) und `encode/httpx` (Commit `e347fb5e93b91f7cf63a575f595f33db8d90fe20`, Blob `2ccecd578c3dfdd4fa1f7fc493309cfc944f7cb3`) importiert. `--search-imports "Flask application" --repository pallets/flask` fand den Flask-Abschnitt in README-Zeilen 3–19 mit Link zum richtigen Commit. Eine Suche über alle importierten Projekte funktionierte; `--search-imports "missing lunar database"` meldete keine Treffer. Die mitgelieferte Requests-Demo über `--question` funktionierte weiterhin und `--evaluate` ergab erneut Recall@3 = 7/8 = 87,5 %.
+
+**Offline-Verifikation:** Alle 31 Tests bestanden. Die acht M4-Tests verwenden simulierte API-Antworten und prüfen README-Autofund, alternative Pfade, mehrere Repositories, Update ohne Duplikat, Aufbewahrung der alten Version nach Schreib- oder Netzwerkfehler, falsche Repository-Namen, fehlende README-Dateien sowie Commit- und Zeilenlinks. Kein Test greift auf das Netzwerk zu. Der M3-Groq-Pfad wird weiterhin nur mit simuliertem Client geprüft; ein Live-Aufruf und die inhaltliche Bewertung echter KI-Antworten bleiben ausstehend.
 
 ## Meilenstein 5 — Vergleich und Portfolio
 

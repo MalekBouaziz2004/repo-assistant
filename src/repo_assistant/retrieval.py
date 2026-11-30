@@ -33,5 +33,5 @@ def search(question: str, chunks: list[Chunk], limit: int = 3) -> list[Hit]:
         for chunk in chunks
     ]
     matched = [(score, chunk) for score, chunk in scored if score > 0]
-    matched.sort(key=lambda item: (-item[0], item[1].start_line, item[1].chunk_id))
+    matched.sort(key=lambda item: (-item[0], item[1].document_id, item[1].start_line, item[1].chunk_id))
     return [Hit(rank, score, chunk) for rank, (score, chunk) in enumerate(matched[:limit], 1)]

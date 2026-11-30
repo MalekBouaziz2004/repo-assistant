@@ -87,6 +87,34 @@ Er prüft technisch die Antwortstruktur und Quellenkennungen. Vergleiche die Aus
 
 Offline mit simuliertem Client: Q01 lieferte die korrekte Installationsanweisung mit `S1` und einem Link auf Zeilen 30–39. Q05 hatte keine Treffer und keinen Client-Aufruf. Q10 hatte Worttreffer; die simulierte Antwort sagte korrekt, dass die Lizenz im README nicht genannt ist. Ein erfundenes `S9` wurde abgewiesen, und die gefundenen Passagen blieben sichtbar. Die echte Antwortqualität für diese und die übrigen Referenzfragen ist **noch nicht live geprüft**. Hier waren weder Zugangsdaten noch eine Bestätigung des Free-Tarifs vorhanden; der Live-Test blieb ausstehend.
 
+## Mehrere öffentliche GitHub-Repositories
+
+M4 importiert öffentliche Repositories ohne Anmeldung über die GitHub-REST-API. Der erste Befehl sucht den bevorzugten README-Pfad selbst; mit `--readme-path` lässt sich eine alternative Datei angeben:
+
+```powershell
+.\.venv\Scripts\python.exe -m repo_assistant.cli --import-repo pallets/flask
+.\.venv\Scripts\python.exe -m repo_assistant.cli --import-repo encode/httpx --readme-path README.md
+.\.venv\Scripts\python.exe -m repo_assistant.cli --list-imports
+```
+
+Der Import liest zuerst den Standardbranch und dessen aktuellen Commit. Danach lädt er das README mit genau diesem Commit als `ref`. Ein Commit ist eine feste Version des Repositorys: Dadurch beschreibt der Quellenlink dieselben Bytes, die durchsucht wurden, auch wenn das Projekt später weiterentwickelt wird. Der Blob-Hash ist GitHubs Prüfsumme für die Datei; die Anwendung berechnet sie erneut, bevor sie den Text speichert.
+
+Die Texte liegen lokal in `data/imports/objects/`; `manifest.json` enthält je Repository Pfad, Commit, Blob-Hash, Link und Importstatus. Ein erneuter Import aktualisiert den Eintrag für `owner/name`. Die Anwendung schreibt erst den vollständigen neuen Text und ersetzt danach die Manifestdatei atomisch. Scheitert der Abruf oder das Schreiben, bleibt der bisherige Manifestverweis auf die letzte vollständige Version erhalten. Ein gemeinsamer Bestand pro Repository verhindert, dass alte und neue Versionen zugleich als normale Treffer auftauchen. Der lokale Importordner ist in Git ignoriert.
+
+```powershell
+.\.venv\Scripts\python.exe -m repo_assistant.cli --search-imports "Flask application" --repository pallets/flask
+.\.venv\Scripts\python.exe -m repo_assistant.cli --search-imports "Flask application"
+.\.venv\Scripts\python.exe -m repo_assistant.cli --search-imports "missing lunar database"
+```
+
+**Verifizierter Suchfall:** Der erste Aufruf findet im Flask-README den Abschnitt „Flask“, Zeilen 3–19. Der Treffer zeigt den Import-Commit `49943b5a94413a530761350f04e896f76e8d620e` und den passenden Zeilenlink. Ohne `--repository` durchsucht derselbe Befehl alle importierten Projekte. **Fehlerfall:** „missing lunar database“ hat keine Wortübereinstimmung und gibt keine Treffer zurück. Die Suche behauptet in diesem Fall nicht, dass die Projekte das Thema insgesamt nicht behandeln; nur die Wörter wurden nicht gefunden.
+
+Mit `--list-imports` steht dabei, dass ein README beim Import aktuell war und der heutige GitHub-Stand offline nicht erneut geprüft wurde. Wenn bei einem späteren Import bereits ein neuer Commit bekannt wurde, aber die Aktualisierung scheitert, wird der alte Eintrag als veraltet markiert und bleibt durchsuchbar. Ist der Remote-Stand unbekannt, zeigt die Meldung genau diese Unsicherheit.
+
+Die Requests-Demo nutzt weiterhin die mitgelieferte Datei `data/documents/requests.README.md`; sie muss nicht in den neuen Importbestand kopiert werden. Die Befehle `--question`, `--evaluate`, `--answer` und `--live-test` behalten ihre bisherige Bedeutung. M4 ruft keine KI auf; Groqs vorhandener M3-Pfad ist weiterhin nur für die Requests-Demo eingerichtet.
+
+GitHub erlaubt öffentliche API-Lesezugriffe ohne Anmeldung, aber setzt ein Rate-Limit: Bei einem `403` oder `429` nennt die Anwendung den möglichen API-Limitfehler. Ein erneuter Import benötigt Netzwerkzugriff; Suche und Tests nach dem Import laufen lokal.
+
 ## Beispieldokument und Herkunft
 
 Die Kopie unter `data/documents/requests.README.md` stammt aus dem öffentlichen Repository [psf/requests](https://github.com/psf/requests). Originalpfad: `README.md`; Commit: `3c7baaa05ab4aa49cc819ce3a819d260de19c157`. Die [fest gepinnte Quelldatei](https://github.com/psf/requests/blob/3c7baaa05ab4aa49cc819ce3a819d260de19c157/README.md) und die maschinenlesbaren Angaben in `data/documents/requests.source.json` machen die Version prüfbar. Der lokale Git-Blob-Hash `4e5c44555c02f127cd0cca2efa8b22716c78ee23` stimmt mit der Quelldatei überein. Überschriften, Leerzeilen und Formatierung der Kopie wurden übernommen.
@@ -97,10 +125,12 @@ Die Kopie unter `data/documents/requests.README.md` stammt aus dem öffentlichen
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Die 23 Offline-Tests prüfen weiterhin M1 und M2 und zusätzlich Kontextgrenze, Prompt, Quellenkennungen, die drei Referenzfälle sowie simulierte API-Fehler. Sie benötigen keinen API-Schlüssel und führen keinen Anbieteraufruf aus.
+Die 31 Offline-Tests prüfen M1 und M2, den M3-Antwortpfad mit simuliertem Client sowie M4 mit simulierten GitHub-Antworten. Sie decken unter anderem README-Autofund und alternativen Pfad, mehrere Repositories, Aktualisierung, falsche Namen, fehlende Datei, Netzwerk- und Schreibfehler sowie Commit- und Zeilenlinks ab. Sie benötigen keinen API-Schlüssel und führen keinen externen Netzwerk- oder Anbieteraufruf aus.
 
 **Übung zu Meilenstein 1:** Ergänze in einer eigenen README-Kopie vor einem Absatz `## Neue Überschrift` und vergleiche die Abschnittskennungen und Zeilenbereiche.
 
 **Übung zu Meilenstein 2:** Vergleiche `SOCKS Proxy Support` mit `Unterstützt Requests SOCKS-Proxys?` und beobachte, welche gemeinsamen Wörter die Trefferwertung bestimmen.
 
 **Übung zu Meilenstein 3:** Vergleiche in den Offline-Tests die simulierte Antwort mit `S1` mit einer Antwort, die `S9` nennt. Beobachte, warum die zweite Antwort verworfen wird, obwohl ihr Text plausibel klingen könnte.
+
+**Übung zu Meilenstein 4:** Führe eine Suche zuerst mit `--repository pallets/flask` und danach ohne `--repository` aus. Öffne den Commit-Link des Flask-Treffers und prüfe, ob die im Terminal genannten Zeilen 3–19 zum README dieser Version gehören.

@@ -4,9 +4,9 @@
 
 Malek ist Informatikstudent mit Erfahrung in C++, Java und Webentwicklung. Er nutzt KI im Alltag und möchte die Grundlagen von KI und generativer KI durch eigene Projekte verstehen. Codex unterstützt die Implementierung und erklärt die Entscheidungen verständlich auf Deutsch.
 
-Repo Assistant verarbeitet zunächst ein öffentliches README, findet passende Abschnitte und kann daraus über Groq eine Antwort mit überprüfbaren Quellenkennungen erzeugen. Eine spätere Version unterstützt mehrere öffentliche GitHub-Repositories.
+Repo Assistant verarbeitet das mitgelieferte Requests-README und ausdrücklich importierte öffentliche GitHub-READMEs. Die Wortsuche findet passende Abschnitte mit überprüfbaren Quellenlinks. Für das Requests-Beispiel kann der vorhandene M3-Pfad über Groq eine Antwort erzeugen. M4-Suchen über importierte Projekte bleiben lokal und benötigen keine KI.
 
-Ein aktuelles Beispiel ist „How do I install Requests with pip?“: Die Suche findet den Installationsabschnitt und übergibt ihn mit einer Quellenkennung an die Generierung. Die Frage „Wie starte ich SplitIt?“ ist ein mögliches Beispiel für die spätere Mehr-Repository-Version.
+Ein aktuelles Beispiel ist „How do I install Requests with pip?“: Die Suche findet den Installationsabschnitt und übergibt ihn mit einer Quellenkennung an die Generierung. Die Mehr-Repository-Suche ist in M4 implementiert.
 
 ## Verbindliche Rahmenbedingungen
 
@@ -19,9 +19,9 @@ Ein aktuelles Beispiel ist „How do I install Requests with pip?“: Die Suche 
 
 ## Stand und Einstieg
 
-Stand am 24. November 2026 sind das Einlesen (M1), die Wortsuche samt Offline-Auswertung (M2) und der offline geprüfte Groq-Antwortpfad (M3) implementiert. Ein Live-Aufruf und die inhaltliche Bewertung echter Modellantworten stehen noch aus.
+Stand am 30. November 2026 sind M1 bis M4 implementiert. M4 importiert öffentliche READMEs über die unauthentifizierte GitHub-REST-API, pinnt Datei und Link auf einen Commit, speichert einen lokalen Blob und durchsucht ein Repository oder den gesamten Importbestand. Flask und HTTPX wurden live importiert; alle 31 Offline-Tests bestanden. Der M3-Groq-Pfad ist offline geprüft. Ein echter Groq-Aufruf und die inhaltliche Bewertung echter Modellantworten stehen noch aus.
 
-Lies vor einer Implementierung [ARCHITECTURE.md](ARCHITECTURE.md) und [PLAN.md](PLAN.md). Ein Nutzerauftrag zur Planung allein beauftragt keine Implementierung. Die nächsten vorgesehenen Arbeiten sind die bewusste Live-Prüfung von M3 bei bestätigtem Free-Zugang und danach Meilenstein 4.
+Lies vor einer Implementierung [ARCHITECTURE.md](ARCHITECTURE.md) und [PLAN.md](PLAN.md). Ein Nutzerauftrag zur Planung allein beauftragt keine Implementierung. Der nächste geplante Meilenstein ist M5: Such- und Antwortqualität anhand derselben Fragen messen und vergleichen. Die M3-Live-Prüfung bleibt bei bestätigtem Free-Zugang separat möglich.
 
 Prüfe bei späteren Arbeiten zuerst den tatsächlichen Code und den Plan. Vermerke abgeschlossene Meilensteine und überprüfbare Ergebnisse in PLAN.md. Trenne dabei bestehende Funktionen und geplante Erweiterungen deutlich.
 
@@ -41,7 +41,7 @@ Verwende übersichtliche Python-Module und kleine Funktionen. Beginne mit Standa
 
 Die Architektur beschreibt einen schrittweisen Zielaufbau. Lege Module erst an, wenn sie verwendet werden. Die erste Suche verwendet nachvollziehbare Wortübereinstimmungen. Embeddings und Vektorsuche werden später anhand einer gemessenen Schwäche untersucht.
 
-Prüfe konkrete Fehlerfälle mit kleinen, aussagekräftigen Tests. Automatisierte Tests laufen ohne API-Schlüssel und ohne Anbieteraufrufe. Ein bewusst gestarteter Live-Test kann später eine Anfrage aus dem kostenlosen Kontingent verwenden.
+Prüfe konkrete Fehlerfälle mit kleinen, aussagekräftigen Tests. Automatisierte Tests laufen ohne API-Schlüssel und ohne externe Netzwerkaufrufe; GitHub-Antworten werden simuliert. Ein bewusst gestarteter CLI-Import darf öffentliche GitHub-Daten ohne Anmeldung abrufen. Der separate M3-Live-Test benötigt bestätigten kostenlosen Zugang.
 
 ## Fertigstellung eines Implementierungsauftrags
 

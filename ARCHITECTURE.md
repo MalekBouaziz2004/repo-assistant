@@ -2,7 +2,7 @@
 
 ## Zweck und Status
 
-Dieses Dokument beschreibt den Zielaufbau. Meilensteine 1 und 2 sind implementiert: Ein lokales README wird über die Terminaloberfläche in Abschnitte mit Originalzeilen zerlegt und nach Wortüberschneidungen durchsucht. Die Offline-Auswertung verwendet zehn feste Referenzfragen. Der Antwortpfad aus Meilenstein 3 ist offline implementiert und geprüft; ein echter Groq-Aufruf steht aus.
+Dieses Dokument beschreibt die vorhandene Anwendung und den schrittweisen Zielaufbau. M1–M4 sind implementiert. Die Anwendung liest das mitgelieferte Requests-README, teilt es in Abschnitte mit Originalzeilen, sucht lokal nach Wortüberschneidungen und wertet zehn feste Fragen offline aus. Der vorhandene M3-Groq-Antwortpfad ist mit simuliertem Client geprüft; ein echter Groq-Aufruf steht aus. M4 kann mehrere öffentliche GitHub-READMEs lokal importieren und durchsuchen.
 
 Repo Assistant verwendet Dokumentation als Wissensquelle. Der Einstieg ist ein Python-Programm im Terminal. Die Dokumentsuche läuft lokal, die Textgenerierung bei Groq im kostenlosen Tarif. Dafür werden Frage und ausgewählte öffentliche Passagen übertragen.
 
@@ -12,20 +12,24 @@ Repo Assistant verwendet Dokumentation als Wissensquelle. Der Einstieg ist ein P
 | --- | --- | --- |
 | Sprache | Python | Lesbarer Einstieg und direkter Zugang zu KI-Werkzeugen |
 | Bedienung | Terminal | Sichtbare Zwischenergebnisse beim Lernen |
-| Quelldaten | Zunächst ein lokales öffentliches README mit Herkunftsdaten | Reproduzierbare Versuche |
+| Quelldaten | Mitgeliefertes Requests-README sowie ausdrücklich importierte öffentliche GitHub-READMEs | Reproduzierbare Versuche über Projektgrenzen |
 | Zerlegung | Markdown-Abschnitte mit Zeilenangaben und Größenbegrenzung | Nachvollziehbare Quellen und begrenzter Kontext |
 | Suche | Zunächst Wortübereinstimmungen | Einfach messbare Ausgangsversion |
 | Generierung | Groq-Free-Tarif, `GROQ_MODEL` aus der Umgebung | Gehostete Verarbeitung bei einem Budget von 0 Euro |
-| Speicherung | UTF-8-Dateien und JSON-Metadaten | Ausreichend für wenige Dokumente |
+| Speicherung | UTF-8-Dateien nach Git-Blob-Hash plus atomische JSON-Manifestdatei | Vollständige Updates und lokale Quellenprüfung |
 | Verifikation | Kleine Offline-Tests mit `unittest`; feste Referenzfragen ab Meilenstein 2 | Wiederholbare Prüfungen ohne API-Verbrauch |
 
 Die kostenlose Verfügbarkeit und die Lizenz des gewählten Modells werden bei seiner Auswahl dokumentiert. Groq ist eine technische Ausgangsentscheidung. Ein Anbieterwechsel soll die Dokumentverarbeitung und Referenzfragen weiterverwenden können.
 
 ## Datenfluss
 
-Beim Import liest das Programm ein Dokument und speichert seine Herkunft. Es zerlegt den Inhalt in Abschnitte, die zum Original zurückführen.
+Beim GitHub-Import fragt das Programm die Repository-Metadaten ab, bestimmt den aktuellen Commit des Standardbranchs und fragt das README mit genau diesem Commit als `ref` ab. Ohne angegebenen Dateipfad verwendet es GitHubs README-Endpunkt, ebenfalls mit diesem Commit. Ein alternativer Pfad wird über den Contents-Endpunkt am selben Commit geladen. Die Anwendung prüft die Base64-Kodierung, UTF-8 und den Git-Blob-Hash.
 
-Bei einer Frage bewertet die Suche diese Abschnitte und gibt bis zu drei passende Treffer zurück. Schon diese Treffer bilden eine nutzbare Ausgabe. Für die RAG-Version wird aus Frage und Treffern ein Prompt erstellt. Ein Prompt besteht hier aus Arbeitsanweisung und Eingaben für das Sprachmodell.
+Der Inhalt wird als unveränderliche Datei nach Blob-Hash unter `data/imports/objects/` geschrieben. Eine Manifestdatei enthält genau einen aktuellen Eintrag je Repository, inklusive `repository`, `path`, `commit`, `blob_sha`, `source_url`, Importzeit und letztem Aktualisierungsstatus. Erst wenn die neue Datei vollständig geschrieben wurde, ersetzt ein atomisches Rename das Manifest. Dadurch zeigt es entweder vollständig auf die alte oder vollständig auf die neue Version. Bei Fehlern beim Abruf oder Manifest-Schreiben bleibt die alte Version lesbar. Erfolgreiche erneute Importe ersetzen den Eintrag mit demselben `owner/name`-Schlüssel und erzeugen keine doppelte aktive Quelle.
+
+Bei Offline-Suchen meldet der Terminalstatus den beim Import festgehaltenen Commit. Er behauptet nicht, dass dieser Commit heute noch der neueste ist: Dafür wäre ein erneuter API-Aufruf nötig. Scheitert ein Update, nachdem ein neuer Remote-Commit festgestellt wurde, speichert die Anwendung den Fehlerstatus samt erkanntem Commit und meldet die lokale Kopie als veraltet. Bei einem früheren Netzwerkfehler ist die Aktualität unbekannt.
+
+Bei einer Frage bewertet die vorhandene Wortsuche Abschnitte entweder aus einem lokalen Pfad, dem eingebauten Requests-Beispiel oder allen importierten Repositories. Die Option `--repository` begrenzt M4 auf ein Projekt. Jeder Chunk hat dessen Repository-Kennung sowie seine Originalzeilen. Die Trefferquelle wird aus dem zugehörigen Manifest-`source_url` mit Commit und Zeilenfragment gebildet. Schon diese Treffer bilden eine nutzbare Ausgabe. Für die bestehende M3-RAG-Version wird aus Frage und Treffern ein Prompt erstellt. Ein Prompt besteht hier aus Arbeitsanweisung und Eingaben für das Sprachmodell.
 
 Der API-Client überträgt diesen Prompt und empfängt die Antwort. Anschließend prüft die Anwendung die Quellenkennungen und zeigt Antwort und Quellen an. Wenn kein Treffer vorliegt, meldet sie fehlende Belege ohne API-Aufruf. Ein Suchtreffer kann thematisch ähnlich sein und trotzdem die Frage offenlassen. Deshalb wird auch dieser Fall in der Antwortbewertung geprüft.
 
@@ -36,23 +40,27 @@ Die Einträge werden mit dem jeweils passenden Meilenstein angelegt.
 | Pfad | Aufgabe |
 | --- | --- |
 | src/repo_assistant/cli.py | Argumente, Terminalausgabe und Ablaufsteuerung |
+| src/repo_assistant/github_import.py | Öffentliche GitHub-API, Commit-Pinning, Blob-Prüfung und lokale Speicherung |
 | src/repo_assistant/documents.py | Einlesen, Markdown-Aufteilung und Quelldaten |
 | src/repo_assistant/retrieval.py | Bewertung und Auswahl der Treffer |
 | src/repo_assistant/generation.py | Prompt und Groq-Aufruf |
 | src/repo_assistant/evaluation.py | Referenzfragen ausführen und Ergebnisse auswerten |
-| data/documents/ | Ausgewählte öffentliche Beispieldokumente samt Herkunft |
+| data/documents/ | Mitgeliefertes öffentliches Requests-Beispieldokument samt Herkunft |
+| data/imports/ | Lokaler, ignorierter Importbestand: Manifest und Inhalte nach Blob-Hash |
 | data/evaluation/questions.json | Fragen mit erwarteten Belegen |
 | tests/ | Kleine deterministische Prüfungen |
 | .env.example | Konfigurationsnamen mit leeren Beispielwerten |
 | pyproject.toml | Python-Paket und benötigte Abhängigkeiten |
 
-Für Meilenstein 1 genügten Dokumentverarbeitung, CLI und zugehörige Prüfungen. Meilenstein 2 ergänzte Retrieval, Offline-Auswertung und Referenzfragen. Meilenstein 3 nutzt `generation.py` mit einem einzelnen HTTP-Aufruf und Quellenprüfung. Ausführbare Befehle stehen zusammen mit ihrer Implementierung im README.
+Für M1 genügten Dokumentverarbeitung, CLI und zugehörige Prüfungen. M2 ergänzte Retrieval, Offline-Auswertung und Referenzfragen. M3 nutzt `generation.py` mit einem einzelnen HTTP-Aufruf und Quellenprüfung. M4 ergänzt den authentifizierungsfreien öffentlichen GitHub-Importer und Mehrprojekt-Suche. Ausführbare Befehle stehen zusammen mit ihrer Implementierung im README.
 
 ## Daten und Quellen
 
 Ein Dokument erhält eine stabile Kennung, Repository-URL, Pfad, Commit und Originaltext. Bei einem GitHub-Import wird zuerst der aktuelle Commit ermittelt und anschließend die Datei genau aus dieser Version geladen. Diese Version steht auch im Quellenlink.
 
 Ein Abschnitt speichert Dokumentkennung, Abschnittskennung, Überschrift, erste und letzte Originalzeile sowie Text. Lange Abschnitte werden geteilt und behalten die Originalzeilen ihrer Teile. Ein Treffer ergänzt den Suchwert und die Rangposition.
+
+Bei importierten Dokumenten ist die Repository-Kennung die Dokumentkennung; Abschnitte aus unterschiedlichen READMEs bleiben in der kombinierten Suche getrennt. Die Sortierung löst Gleichstände deterministisch anhand Dokumentkennung, Originalzeile und Abschnittskennung.
 
 Für den Modellaufruf bekommen die ausgewählten Treffer kurze Kennungen wie S1 und S2. Die Anwendung verwaltet die Zuordnung zu den Originalquellen. Sie bildet Links selbst aus gespeicherten Quelldaten, beispielsweise mit einem Commit und einem GitHub-Zeilenfragment.
 
@@ -78,7 +86,7 @@ Eine fehlende oder unbekannte Quellenkennung führt zu einer verständlichen Mel
 
 ## Verifikation
 
-Offline-Tests prüfen die Erhaltung von Dokumentinhalt und Quellzeilen, die Suchrangfolge sowie die Behandlung typischer API-Fehler mit einem simulierten Client. Automatisierte Prüfungen benötigen keinen Schlüssel und verbrauchen kein Kontingent.
+Offline-Tests prüfen die Erhaltung von Dokumentinhalt und Quellzeilen, die Suchrangfolge, M3-Quellenkennungen sowie M4-Imports mit simulierten GitHub-Antworten und simuliertem Transport. Sie decken Auto-README, alternative Pfade, Aktualisierung, mehrere Projekte, falsche Namen, fehlende Dateien, Netzwerkfehler, Schreibfehler und Commit-/Zeilenlinks ab. Tests benötigen keinen Schlüssel, rufen kein Netzwerk auf und verbrauchen kein API-Kontingent. Zusätzlich wurden Flask und HTTPX am 30. November 2026 live über die öffentliche GitHub-API ohne Anmeldung importiert und ihre Quellenlinks lokal geprüft.
 
 Die Evaluation hält Dokumentversion, Fragen, Suchverfahren, Promptversion und bei KI-Antworten den Modellnamen fest. Retrieval wird über den Anteil beantwortbarer Fragen mit richtigem Beleg in den ersten drei Treffern gemessen. Die Antwortprüfung bewertet Aussage, Beleg und Umgang mit fehlendem Wissen separat. So bleibt sichtbar, an welcher Stelle ein Fehler entstanden ist.
 
@@ -92,3 +100,6 @@ Der Stand wurde am 24. November 2026 gegen die folgenden offiziellen Dokumentati
 - [Groq Model Deprecation](https://console.groq.com/docs/deprecations)
 - [Groq API Reference](https://console.groq.com/docs/api-reference)
 - [OpenAI Open Models](https://openai.com/open-models/)
+- [GitHub REST API: Contents und README-Endpunkte](https://docs.github.com/en/rest/repos/contents)
+- [GitHub REST API: Commits](https://docs.github.com/en/rest/commits/commits)
+- [GitHub REST API: Rate Limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
