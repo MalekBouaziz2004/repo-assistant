@@ -10,18 +10,18 @@ Ein aktuelles Beispiel ist „How do I install Requests with pip?“: Die Suche 
 
 ## Verbindliche Rahmenbedingungen
 
-- Das Projektbudget beträgt 0 Euro. Verwende kostenlose Software und kostenlose API-Tarife. Kostenpflichtige Infrastruktur, Guthabenkäufe und automatische Wechsel zu bezahlten Angeboten brauchen einen neuen ausdrücklichen Nutzerauftrag.
+- Das Projektbudget beträgt 0 Euro. Verwende kostenlose Software und nur nachweislich kostenlose API-Nutzung. Kostenpflichtige Infrastruktur, Guthabenkäufe und automatische Wechsel zu bezahlten Angeboten brauchen einen neuen ausdrücklichen Nutzerauftrag.
 - Der Laptop eignet sich laut Nutzer nicht für ein lokales Sprachmodell. Die Textgenerierung erfolgt über eine gehostete API. Die Anwendung und die erste Dokumentsuche laufen auf dem Laptop.
-- Groq im kostenlosen Tarif ist die erste Integration. `openai/gpt-oss-20b` ist nach den öffentlichen Anbieterangaben vom 24. November 2026 der dokumentierte Startwert. Die Verfügbarkeit und der Free-Tarif des Nutzerkontos müssen vor einem Live-Aufruf vom Nutzer geprüft werden.
+- Groq ist die erste API-Integration; `GROQ_MODEL` kommt aus der Umgebung und ist nicht automatisch auf ein bestimmtes Modell gesetzt. Groqs aktuelle öffentliche Seiten nennen Tokenpreise für `openai/gpt-oss-20b` und führen es separat in Free-Plan-Limits. Das bestätigt weder den Tarif noch die Modellberechtigung eines Kontos/Projekts. Ein Nutzer-Live-Aufruf wurde für dieses Modell mit HTTP 403 abgewiesen; vor einem weiteren Live-Aufruf muss der Nutzer den Free-Tarif und die Modellfreigabe in der Groq Console für genau das ausgewählte Projekt bestätigen. `GROQ_FREE_TIER_CONFIRMED=1` ist nur lokale Bestätigung.
 - Modellname und API-Schlüssel kommen aus Umgebungsvariablen. Halte Schlüssel aus Git, Terminalausgaben, Testdaten und Fehlermeldungen heraus.
 - Die erste Version arbeitet mit öffentlichen Projektdokumenten. Beim Generieren werden Frage und ausgewählte Textstellen an den API-Anbieter übertragen.
 - Open Source und kostenlose API-Nutzung sind unterschiedliche Eigenschaften. Dokumentiere Anbieter und Modell separat und behaupte keine unbegrenzte oder dauerhaft garantierte Gratisnutzung.
 
 ## Stand und Einstieg
 
-Stand am 30. November 2026 sind M1 bis M5 implementiert. M4 importiert öffentliche READMEs über die unauthentifizierte GitHub-REST-API, pinnt Datei und Link auf einen Commit und durchsucht den lokalen Bestand. M5 vergleicht Wortsuche und BM25 auf denselben zwölf Chunks und Fragen; beide erreichen 6/8 = 75,0 % Recall@3. Alle 34 Offline-Tests bestanden. Ein echter Groq-Aufruf und die inhaltliche Bewertung echter Modellantworten stehen noch aus.
+Stand am 30. November 2026 sind M1 bis M5 implementiert. M4 importiert öffentliche READMEs über die unauthentifizierte GitHub-REST-API, pinnt Datei und Link auf einen Commit und durchsucht den lokalen Bestand. M5 vergleicht Wortsuche und BM25 auf denselben zwölf Chunks und Fragen; beide erreichen 6/8 = 75,0 % Recall@3. Nach der 403-Fehlerkorrektur bestanden erneut alle 34 Offline-Tests. Ein späterer echter Groq-Aufruf wurde mit HTTP 403 (Berechtigung) abgewiesen; es wurde kein erneuter Aufruf gestartet. Konto-Tarif und Projektfreigabe bleiben ungeprüft.
 
-Lies vor einer Implementierung [ARCHITECTURE.md](ARCHITECTURE.md) und [PLAN.md](PLAN.md). Ein Nutzerauftrag zur Planung allein beauftragt keine Implementierung. Ein möglicher nächster Schritt ist eine Portfolio-Demo oder später eine kontrollierte Bewertung echter KI-Antworten. Die M3-Live-Prüfung bleibt bei bestätigtem Free-Zugang separat möglich.
+Lies vor einer Implementierung [ARCHITECTURE.md](ARCHITECTURE.md) und [PLAN.md](PLAN.md). Ein Nutzerauftrag zur Planung allein beauftragt keine Implementierung. Ein möglicher nächster Schritt ist eine Portfolio-Demo oder später eine kontrollierte Bewertung echter KI-Antworten. M3-Live-Prüfung bleibt ausstehend, bis das Konto und die Berechtigung für ein Modell im Free-Tarif in der Console geprüft wurden.
 
 Prüfe bei späteren Arbeiten zuerst den tatsächlichen Code und den Plan. Vermerke abgeschlossene Meilensteine und überprüfbare Ergebnisse in PLAN.md. Trenne dabei bestehende Funktionen und geplante Erweiterungen deutlich.
 
@@ -41,7 +41,7 @@ Verwende übersichtliche Python-Module und kleine Funktionen. Beginne mit Standa
 
 Die Architektur beschreibt einen schrittweisen Zielaufbau. Lege Module erst an, wenn sie verwendet werden. Die Baseline-Suche zählt nachvollziehbare Wortübereinstimmungen; BM25 ist als gemessene Vergleichsmethode vorhanden. Embeddings und Vektorsuche werden erst anhand einer verbleibenden semantischen Schwäche untersucht.
 
-Prüfe konkrete Fehlerfälle mit kleinen, aussagekräftigen Tests. Automatisierte Tests laufen ohne API-Schlüssel und ohne externe Netzwerkaufrufe; GitHub-Antworten werden simuliert. Ein bewusst gestarteter CLI-Import darf öffentliche GitHub-Daten ohne Anmeldung abrufen. Der separate M3-Live-Test benötigt bestätigten kostenlosen Zugang.
+Prüfe konkrete Fehlerfälle mit kleinen, aussagekräftigen Tests. Automatisierte Tests laufen ohne API-Schlüssel und ohne externe Netzwerkaufrufe; GitHub-Antworten werden simuliert. Ein bewusst gestarteter CLI-Import darf öffentliche GitHub-Daten ohne Anmeldung abrufen. Der separate M3-Live-Test benötigt in der Groq Console bestätigten Free-Tarif und Modellzugang; eine Umgebungsvariable kann diese Prüfung nicht ersetzen.
 
 ## Fertigstellung eines Implementierungsauftrags
 

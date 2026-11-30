@@ -2,9 +2,9 @@
 
 ## Zweck und Status
 
-Dieses Dokument beschreibt die vorhandene Anwendung und den schrittweisen Zielaufbau. M1–M5 sind implementiert. Die Anwendung liest das mitgelieferte Requests-README, teilt es in Abschnitte mit Originalzeilen, sucht lokal nach Wortüberschneidungen oder BM25 und vergleicht beide Verfahren offline anhand fest gepinnter Fragen zu Flask und HTTPX. Der vorhandene M3-Groq-Antwortpfad ist mit simuliertem Client geprüft; ein echter Groq-Aufruf steht aus. M4 kann mehrere öffentliche GitHub-READMEs lokal importieren und durchsuchen.
+Dieses Dokument beschreibt die vorhandene Anwendung und den schrittweisen Zielaufbau. M1–M5 sind implementiert. Die Anwendung liest das mitgelieferte Requests-README, teilt es in Abschnitte mit Originalzeilen, sucht lokal nach Wortüberschneidungen oder BM25 und vergleicht beide Verfahren offline anhand fest gepinnter Fragen zu Flask und HTTPX. Der vorhandene M3-Groq-Antwortpfad ist mit simuliertem Client geprüft; ein echter Nutzeraufruf wurde mit HTTP 403 abgewiesen, eine erfolgreiche Live-Antwort steht aus. M4 kann mehrere öffentliche GitHub-READMEs lokal importieren und durchsuchen.
 
-Repo Assistant verwendet Dokumentation als Wissensquelle. Der Einstieg ist ein Python-Programm im Terminal. Die Dokumentsuche läuft lokal, die Textgenerierung bei Groq im kostenlosen Tarif. Dafür werden Frage und ausgewählte öffentliche Passagen übertragen.
+Repo Assistant verwendet Dokumentation als Wissensquelle. Der Einstieg ist ein Python-Programm im Terminal. Die Dokumentsuche läuft lokal, die optionale Textgenerierung läuft über Groq. Dafür werden Frage und ausgewählte öffentliche Passagen übertragen. Ein früherer Live-Aufruf mit `openai/gpt-oss-20b` wurde mit HTTP 403 abgewiesen; ein erneuter Aufruf steht aus, bis Free-Tarif und Modellberechtigung für das konkrete Projekt geprüft sind.
 
 ## Entscheidungen
 
@@ -15,11 +15,11 @@ Repo Assistant verwendet Dokumentation als Wissensquelle. Der Einstieg ist ein P
 | Quelldaten | Mitgeliefertes Requests-README sowie ausdrücklich importierte öffentliche GitHub-READMEs | Reproduzierbare Versuche über Projektgrenzen |
 | Zerlegung | Markdown-Abschnitte mit Zeilenangaben und Größenbegrenzung | Nachvollziehbare Quellen und begrenzter Kontext |
 | Suche | Wortüberschneidungen als Baseline plus BM25 als messbarer Vergleich | BM25 beeinflusst seltene Wörter und Chunk-Längen; sein Nutzen wird auf denselben Daten geprüft |
-| Generierung | Groq-Free-Tarif, `GROQ_MODEL` aus der Umgebung | Gehostete Verarbeitung bei einem Budget von 0 Euro |
+| Generierung | Groq, Modell aus `GROQ_MODEL`; nur nach bestätigtem Free-Zugang verwenden | Gehostete Verarbeitung unter einem Budget von 0 Euro; Tarif und Zugriffsrechte sind kontospezifisch |
 | Speicherung | UTF-8-Dateien nach Git-Blob-Hash plus atomische JSON-Manifestdatei | Vollständige Updates und lokale Quellenprüfung |
 | Verifikation | Kleine Offline-Tests mit `unittest`; feste Referenzfragen ab Meilenstein 2 | Wiederholbare Prüfungen ohne API-Verbrauch |
 
-Die kostenlose Verfügbarkeit und die Lizenz des gewählten Modells werden bei seiner Auswahl dokumentiert. Groq ist eine technische Ausgangsentscheidung. Ein Anbieterwechsel soll die Dokumentverarbeitung und Referenzfragen weiterverwenden können.
+Öffentliche Preise, tarifabhängige Rate-Limits und konkrete Projektberechtigungen werden getrennt dokumentiert. Open-Weight-Lizenz ist keine API-Preis- oder Zugriffsangabe. Groq ist eine technische Ausgangsentscheidung. Ein Anbieterwechsel soll die Dokumentverarbeitung und Referenzfragen weiterverwenden können.
 
 ## Datenfluss
 
@@ -75,13 +75,15 @@ Für die Suchauswertung in `evaluation.py` wird eine Passage nur dann als Treffe
 
 ## Konfiguration und API-Verbrauch
 
-GROQ_API_KEY und GROQ_MODEL werden aus der Umgebung geladen. Die vorhandene `.env.example` enthält leere Werte. Eine lokale `.env`-Datei wird durch Git ignoriert und nicht automatisch geladen. Vor einem Live-Aufruf bestätigt der Nutzer den Free-Tarif seines Kontos über `GROQ_FREE_TIER_CONFIRMED=1`.
+GROQ_API_KEY und GROQ_MODEL werden aus der Umgebung geladen. Die vorhandene `.env.example` enthält leere Werte. Eine lokale `.env`-Datei wird durch Git ignoriert und nicht automatisch geladen. `GROQ_FREE_TIER_CONFIRMED=1` ist eine lokale Bestätigung, keine Tarif- oder Modellzugriffsprüfung. Vor dem Live-Aufruf muss der Nutzer in der Groq Console die Free-Stufe und Modellfreigabe im ausgewählten Projekt selbst prüfen.
 
 Für den ersten Stand gelten ein maximaler Kontext von 12.000 Zeichen, ein Antwortlimit von 500 Completion-Tokens über das dokumentierte API-Feld `max_completion_tokens` und eine Wartezeit von 30 Sekunden. Die Frage ist zusätzlich auf 1.000 Zeichen begrenzt. Zeichen und Tokens sind verschiedene Größen, deshalb prüft ein späterer Live-Test die Eignung dieser Startwerte.
 
 Eine Frage löst höchstens einen Generierungsaufruf aus. Der Standardbibliotheks-Client führt keine automatischen Wiederholungen aus; Anbieterwechsel sind nicht implementiert. Ein HTTP-429-Fehler wird als ausgeschöpftes Kontingent beziehungsweise Rate-Limit erklärt. Die Anwendung zeigt vorhandene Suchtreffer weiterhin an.
 
-Die Laufzeit der Anwendung liegt auf dem eigenen Laptop. Der Nutzer wählt ein Konto im kostenlosen Tarif. Die Anwendung kann den Abrechnungsstatus des Kontos nicht zuverlässig aus einem Modellnamen ableiten. Vor dem ersten Live-Aufruf werden kostenlose Verfügbarkeit und Konto-Tarif geprüft und dokumentiert. Kostenlose Kontingente können sich ändern.
+Die Laufzeit der Anwendung liegt auf dem eigenen Laptop. Die Anwendung kann Tarif oder Modellberechtigung des Kontos nicht aus dem Modellnamen oder aus `GROQ_FREE_TIER_CONFIRMED` ableiten. Die aktuelle [Groq-Modellseite](https://console.groq.com/docs/model/openai/gpt-oss-20b) listet für `openai/gpt-oss-20b` $0.075/1M Input-Tokens und $0.30/1M Output-Tokens. Die getrennte [Rate-Limits-Seite](https://console.groq.com/docs/rate-limits) führt das Modell mit Free-Plan-Limits (aktuell 30 RPM, 1.000 RPD, 8.000 TPM, 200.000 TPD). Diese öffentlichen Angaben ersetzen nicht die Prüfung der konkreten Tarif- und Projektberechtigung; exakte Limits sind laut Anbieter organisationsspezifisch. Groq beschreibt HTTP 403 als Berechtigungsbeschränkung und weist darauf hin, dass Organisations- und Projektbeschränkungen Modellzugriff sperren können ([Fehlercodes](https://console.groq.com/docs/errors), [Modellberechtigungen](https://console.groq.com/docs/model-permissions)). Ein Nutzer-Live-Aufruf mit dem Modell schlug mit 403 fehl. Das Nutzerprojekt ist nicht einsehbar; daher ist die Free-Live-Prüfung offen und es erfolgte kein Wiederholungsaufruf.
+
+Zur Prüfung in der Console: Organisation und API-Schlüssel zugehöriges Projekt wählen; unter `Settings → Billing` den Tarif `Free` prüfen, ohne ein Upgrade zu starten; unter `Settings → Organization → Limits` eine organisationsweite Modellsperre und unter `Settings → Projects → Limits` die Projektfreigabe prüfen. Organisationssperren haben Vorrang. Für die organisationsspezifischen Limits ist die [Limits-Seite](https://console.groq.com/settings/limits) maßgeblich. Die [Billing-FAQ](https://console.groq.com/docs/billing-faqs) beschreibt den Developer-Tarif als nutzungsabhängig abgerechnet. Ein 403 führt zu keiner automatischen Änderung am Modell oder Tarif. Ein 402 wird als Abrechnungsproblem mit Hinweis gegen Tarifaktivierung ausgegeben.
 
 ## Umgang mit Modellantworten
 
@@ -99,11 +101,15 @@ Die M2-Auswertung hält die Requests-Version, Fragekennungen und Chunk-Größe f
 
 ## Technische Referenzen
 
-Der Stand wurde am 24. November 2026 gegen die folgenden offiziellen Dokumentationsseiten geprüft. Das konkrete Nutzerkonto und dessen Kontingente wurden mangels Zugangsdaten noch nicht geprüft.
+Die Groq-Angaben wurden am 30. November 2026 gegen die folgenden offiziellen Dokumentationsseiten geprüft. Das konkrete Nutzerkonto, sein Tarif und seine Modellfreigabe wurden nicht geprüft; ein gemeldeter Live-Aufruf endete mit HTTP 403. Die API-Antwort wurde nicht erneut angefordert.
 
 - [Groq Quickstart](https://console.groq.com/docs/quickstart)
 - [Groq Rate Limits](https://console.groq.com/docs/rate-limits)
 - [Groq Supported Models](https://console.groq.com/docs/models)
+- [Groq Model Permissions](https://console.groq.com/docs/model-permissions)
+- [Groq API Error Codes](https://console.groq.com/docs/errors)
+- [Groq GPT-OSS 20B Model Pricing](https://console.groq.com/docs/model/openai/gpt-oss-20b)
+- [Groq Billing FAQs](https://console.groq.com/docs/billing-faqs)
 - [Groq Model Deprecation](https://console.groq.com/docs/deprecations)
 - [Groq API Reference](https://console.groq.com/docs/api-reference)
 - [OpenAI Open Models](https://openai.com/open-models/)

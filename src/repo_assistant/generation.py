@@ -139,9 +139,12 @@ class GroqClient:
         if not api_key:
             raise GenerationError("GROQ_API_KEY fehlt. Setze den Schlüssel als Umgebungsvariable.")
         if not model:
-            raise GenerationError("GROQ_MODEL fehlt. Wähle ein Modell aus dem bestätigten Free-Tarif.")
+            raise GenerationError("GROQ_MODEL fehlt. Wähle ein Modell, dessen Free-Zugang für dieses Groq-Projekt geprüft wurde.")
         if os.environ.get("GROQ_FREE_TIER_CONFIRMED") != "1":
-            raise GenerationError("Bestätige zuerst den Free-Tarif im Groq-Konto und setze GROQ_FREE_TIER_CONFIRMED=1.")
+            raise GenerationError(
+                "Prüfe zuerst Free-Tarif und Modellberechtigung für das ausgewählte Groq-Projekt. "
+                "GROQ_FREE_TIER_CONFIRMED=1 ist nur deine lokale Bestätigung und kein Nachweis des Zugangs."
+            )
         return cls(api_key, model)
 
     def complete(self, messages: list[dict[str, str]]) -> str:
@@ -167,8 +170,13 @@ class GroqClient:
             messages_by_status = {
                 400: "Groq hat Modell oder Anfrage abgelehnt. Prüfe GROQ_MODEL und den Modellzugang.",
                 401: "Groq hat den API-Schlüssel abgelehnt. Prüfe GROQ_API_KEY.",
-                402: "Groq verlangt einen Abrechnungszugang. Verwende nur ein bestätigtes Free-Konto.",
-                403: "Groq verweigert den Modellzugang. Prüfe Tarif und Modellberechtigung.",
+                402: "Groq meldet ein Abrechnungsproblem. Der Aufruf wird beendet; aktiviere keinen kostenpflichtigen Tarif.",
+                403: (
+                    "Groq hat den Modellaufruf mit HTTP 403 wegen fehlender Berechtigung abgewiesen. "
+                    "Prüfe Free-Tarif und Modellfreigabe in der ausgewählten Organisation und im Projekt "
+                    "(Console: Settings → Organization → Limits sowie Settings → Projects → Limits). "
+                    "GROQ_FREE_TIER_CONFIRMED=1 beweist den Zugang nicht. Es erfolgt kein Modellwechsel."
+                ),
                 404: "Groq kennt das gewählte Modell nicht. Prüfe GROQ_MODEL.",
                 429: "Groq meldet ein Rate-Limit oder ausgeschöpftes Free-Kontingent. Versuche es später erneut.",
             }

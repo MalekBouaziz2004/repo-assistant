@@ -114,6 +114,8 @@ class GenerationTests(unittest.TestCase):
         failures = [
             (error.HTTPError(API_URL, 400, "secret-provider-body", None, None), "Modell oder Anfrage"),
             (error.HTTPError(API_URL, 401, "secret-provider-body", None, None), "API-Schlüssel"),
+            (error.HTTPError(API_URL, 402, "secret-provider-body", None, None), "keinen kostenpflichtigen Tarif"),
+            (error.HTTPError(API_URL, 403, "secret-provider-body", None, None), "GROQ_FREE_TIER_CONFIRMED=1 beweist den Zugang nicht"),
             (error.HTTPError(API_URL, 429, "secret-provider-body", None, None), "Rate-Limit"),
             (error.HTTPError(API_URL, 404, "secret-provider-body", None, None), "Modell"),
             (TimeoutError(), "30 Sekunden"),
@@ -129,6 +131,10 @@ class GenerationTests(unittest.TestCase):
                 self.assertIn(expected, str(raised.exception))
                 self.assertNotIn("secret-provider-body", str(raised.exception))
                 self.assertNotIn("dummy-key", str(raised.exception))
+                if isinstance(failure, error.HTTPError) and failure.code == 403:
+                    self.assertIn("Settings → Organization → Limits", str(raised.exception))
+                    self.assertIn("Settings → Projects → Limits", str(raised.exception))
+                    self.assertIn("kein Modellwechsel", str(raised.exception))
 
     def test_truncated_provider_answer_is_rejected(self) -> None:
         def transport(request, timeout):
@@ -141,7 +147,7 @@ class GenerationTests(unittest.TestCase):
         for values, expected in [
             ({}, "GROQ_API_KEY"),
             ({"GROQ_API_KEY": "dummy"}, "GROQ_MODEL"),
-            ({"GROQ_API_KEY": "dummy", "GROQ_MODEL": "openai/gpt-oss-20b"}, "Free-Tarif"),
+            ({"GROQ_API_KEY": "dummy", "GROQ_MODEL": "openai/gpt-oss-20b"}, "kein Nachweis des Zugangs"),
         ]:
             with self.subTest(values=values), patch.dict(os.environ, values, clear=True):
                 with self.assertRaisesRegex(GenerationError, expected):

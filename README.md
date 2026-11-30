@@ -79,9 +79,23 @@ Das Modell liefert ein JSON-Objekt mit `answerable`, `answer` und `sources`. Die
 
 Bei keiner Wortübereinstimmung wird Groq nicht aufgerufen. Bei Worttreffern ohne Antwort, etwa der Lizenzfrage Q10, soll das Modell ausdrücklich „im bereitgestellten Dokument nicht beantwortbar“ sagen. Die Suche allein kann diesen Fall nicht erkennen.
 
-### Modell und kostenloser Zugang
+### Modell, Preise und kostenloser Zugang
 
-Stand **24. November 2026**: Der Anbieter ist **Groq**, der gewählte Startwert für `GROQ_MODEL` ist **`openai/gpt-oss-20b`**. [Groq führt das Modell im Free-Plan mit begrenzten Kontingenten](https://console.groq.com/docs/rate-limits) und in seiner [Modellübersicht](https://console.groq.com/docs/models). [OpenAI beschreibt die Modellgewichte als Apache-2.0-lizenziert](https://openai.com/open-models/). Offene Gewichte und kostenlose API-Nutzung sind verschiedene Eigenschaften; die Free-Kontingente können sich ändern. Die früher genannten Llama-Modelle sind laut [Groqs Deprecation-Liste](https://console.groq.com/docs/deprecations) für Free-Konten seit August 2026 abgeschaltet. Die Verfügbarkeit im **eigenen Konto** ist noch nicht geprüft. Prüfe vor dem ersten Aufruf in Groq die Konto-Stufe „Free“, die Modellberechtigung und die aktuellen Limits; ein Wechsel zu einem bezahlten Tarif ist nicht vorgesehen.
+Der konfigurierte Modellname kommt ausschließlich aus `GROQ_MODEL`; das Projekt setzt keinen Modellwert voraus und wechselt nicht automatisch zu einem anderen Modell. Bei der gemeldeten Live-Prüfung war `openai/gpt-oss-20b` konfiguriert.
+
+Die aktuell geprüften [Groq-Modellinformationen](https://console.groq.com/docs/model/openai/gpt-oss-20b) nennen für dieses Modell nutzungsabhängige Preise von **$0.075 pro 1 Mio. Input-Tokens** und **$0.30 pro 1 Mio. Output-Tokens**. Die separate [Rate-Limits-Seite](https://console.groq.com/docs/rate-limits) führt das Modell zugleich unter Free-Plan-Limits (dort aktuell: 30 RPM, 1.000 RPD, 8.000 TPM und 200.000 TPD). Das sind unterschiedliche Angaben: Preise pro Token, tarifabhängige Limits und Zugriffsberechtigung sind nicht dasselbe. Eine Free-Plan-Liste beweist weder, dass dein konkretes Konto aktuell im Free-Tarif ist, noch, dass dessen Organisation und Projekt das Modell freigeben. Die [Modellübersicht](https://console.groq.com/docs/models) nennt für das Modell ebenfalls Tokenpreise. Wir stellen deshalb weder `openai/gpt-oss-20b` noch ein anderes Modell pauschal als für dein Konto kostenlos und freigeschaltet dar.
+
+Groqs [Fehlerdokumentation](https://console.groq.com/docs/errors) beschreibt HTTP 403 als Berechtigungsbeschränkung. Die [Dokumentation zu Modellberechtigungen](https://console.groq.com/docs/model-permissions) erläutert, dass Organisation und Projekt Modelle unabhängig beschränken können und solche Sperren einen 403 auslösen. Das erklärt den beobachteten Fehlertyp, bestätigt aber nicht, welche konkrete Einstellung in deinem Konto gesetzt ist. Die Anwendung zeigt im 403-Fall einen Hinweis auf beide Console-Einstellungen; sie gibt weder Anbieterantwort noch Geheimnisse aus und wechselt das Modell nicht. HTTP 402 wird als Abrechnungsproblem angezeigt und rät ausdrücklich davon ab, einen kostenpflichtigen Tarif zu aktivieren.
+
+**Kontoabhängig und noch offen:** Ich kann deine Groq-Organisation, dein Projekt, den tatsächlichen Tarif und die Modellfreigabe nicht einsehen. Der bisherige 403 ist als fehlende Berechtigung zu behandeln. `GROQ_FREE_TIER_CONFIRMED=1` ist lediglich eine lokale Bestätigung des Nutzers; die Anwendung kann daraus keinen Tarif oder Modellzugriff ableiten. Ein echter Live-Test ist erst sinnvoll, nachdem du den Tarif und die Freigabe für genau das in `GROQ_MODEL` gesetzte Modell im ausgewählten Projekt geprüft hast. Es wird kein kostenpflichtiger Tarif aktiviert.
+
+**Prüfung in der Groq Console:**
+
+1. Öffne [Groq Console](https://console.groq.com/) und wähle oben die Organisation und danach das Projekt aus, zu dem dein API-Schlüssel gehört.
+2. Öffne `Settings → Billing` und prüfe, dass der Tarif als `Free` angezeigt wird. Wähle kein Upgrade und hinterlege/aktiviere keinen kostenpflichtigen Tarif. Groqs [Billing-FAQ](https://console.groq.com/docs/billing-faqs) beschreibt den Developer-Tarif als nutzungsabhängig abgerechnet und das Downgrade über diese Einstellungen.
+3. Öffne `Settings → Organization → Limits`. Prüfe, ob die Freigabestrategie (`Only Allow`/`Only Block`) `openai/gpt-oss-20b` zulässt. Falls du die Organisationsberechtigung nicht hast, muss ein Organisations-Owner sie prüfen.
+4. Öffne `Settings → Projects → Limits` für dasselbe Projekt. Prüfe die Projektstrategie und dass `openai/gpt-oss-20b` nicht blockiert ist. Projektlimits können die Organisationsfreigabe weiter einschränken; ein Projekt kann keine organisationsweite Sperre übersteuern. Prüfe zusätzlich auf der [Limits-Seite deines Kontos](https://console.groq.com/settings/limits) die aktuell angezeigten organisationsspezifischen Modelllimits.
+5. Wenn Tarif und Modellzugang als Free und freigegeben bestätigt sind, setze die Umgebungsvariablen unten und starte `--live-test` bewusst genau einmal. Wenn die Console keinen Free-Zugang bestätigt, stoppe hier; aktiviere keinen bezahlten Tarif und ändere das Modell nicht auf Verdacht.
 
 `.env.example` enthält absichtlich leere Werte. Die Anwendung liest echte Werte aus Umgebungsvariablen; sie lädt keine `.env`-Datei. `.env` ist durch Git ignoriert. Der zusätzliche Wert `GROQ_FREE_TIER_CONFIRMED=1` ist eine bewusste Bestätigung nach der Prüfung des eigenen Kontos. Er kann den tatsächlichen Abrechnungsstatus technisch nicht nachweisen.
 
@@ -92,17 +106,17 @@ $secureKey = Read-Host "Groq API key" -AsSecureString
 $keyPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
 try { $env:GROQ_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($keyPtr) }
 finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($keyPtr) }
-$env:GROQ_MODEL = "openai/gpt-oss-20b"
+$env:GROQ_MODEL = "openai/gpt-oss-20b" # erst nach bestätigter Free-Freigabe für dieses Projekt
 $env:GROQ_FREE_TIER_CONFIRMED = "1"
 ```
 
-Danach ist der KI-Befehl bewusst einzeln ausführbar:
+`GROQ_FREE_TIER_CONFIRMED=1` überbrückt nur eine lokale Schutzabfrage. Die Variable validiert weder Tarif noch Modellberechtigung. Führe den KI-Befehl erst nach der obigen Console-Prüfung aus:
 
 ```powershell
 .\.venv\Scripts\python.exe -m repo_assistant.cli --answer "How do I install Requests with pip?"
 ```
 
-Der separate Live-Smoke-Test verwendet Q01 und höchstens **einen** Generierungsaufruf:
+Der separate Live-Smoke-Test verwendet Q01 und höchstens **einen** Generierungsaufruf. Der letzte echte Aufruf wurde mit HTTP 403 abgewiesen. Bis die Console-Prüfung abgeschlossen ist, bleibt der Live-Test ausstehend:
 
 ```powershell
 .\.venv\Scripts\python.exe -m repo_assistant.cli --live-test
@@ -112,7 +126,7 @@ Er prüft technisch die Antwortstruktur und Quellenkennungen. Vergleiche die Aus
 
 ### Verifizierte Fälle und offene Prüfung
 
-Offline mit simuliertem Client: Q01 lieferte die korrekte Installationsanweisung mit `S1` und einem Link auf Zeilen 30–39. Q05 hatte keine Treffer und keinen Client-Aufruf. Q10 hatte Worttreffer; die simulierte Antwort sagte korrekt, dass die Lizenz im README nicht genannt ist. Ein erfundenes `S9` wurde abgewiesen, und die gefundenen Passagen blieben sichtbar. Die echte Antwortqualität für diese und die übrigen Referenzfragen ist **noch nicht live geprüft**. Hier waren weder Zugangsdaten noch eine Bestätigung des Free-Tarifs vorhanden; der Live-Test blieb ausstehend.
+Offline mit simuliertem Client: Q01 lieferte die korrekte Installationsanweisung mit `S1` und einem Link auf Zeilen 30–39. Q05 hatte keine Treffer und keinen Client-Aufruf. Q10 hatte Worttreffer; die simulierte Antwort sagte korrekt, dass die Lizenz im README nicht genannt ist. Ein erfundenes `S9` wurde abgewiesen, und die gefundenen Passagen blieben sichtbar. Ein echter Live-Aufruf wurde mit HTTP 403 abgewiesen; laut Groqs Dokumentation ist das ein Berechtigungsfehler. Die Console-Berechtigung dieses Kontos wurde nicht geprüft, daher bleibt ein echter Free-Live-Test ausstehend. Ein 403 löst weder einen Modellwechsel noch einen Tarifwechsel aus.
 
 ## Mehrere öffentliche GitHub-Repositories
 
