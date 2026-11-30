@@ -44,6 +44,33 @@ Die zehn vorab festgelegten Fragen in `data/evaluation/questions.json` gehören 
 
 *Recall@3* ist der Anteil der beantwortbaren Fragen, deren erwartete Belegzeilen vollständig in einem der ersten drei Treffer liegen. Die gemessene Ausgangsversion erreicht **7/8 = 87,5 %**. Bei Q05 („Kann die Bibliothek Verbindungen wiederverwenden?“) fehlt ein Worttreffer. Die zwei unbeantwortbaren Fragen zählen nicht in Recall@3; die Suche liefert für beide trotzdem Treffer, weil sie nur Wortübereinstimmung misst. Diese Kennzahl beurteilt keine Antwortqualität.
 
+## Suchqualität vergleichen: Wortsuche und BM25
+
+M5 vergleicht die bestehende Wortsuche mit Okapi BM25 auf denselben lokalen Chunks. Das Kommando lädt keine neuen Dateien und fragt GitHub nicht ab; es braucht die bereits importierten Flask- und HTTPX-README-Versionen:
+
+```powershell
+.\.venv\Scripts\python.exe -m repo_assistant.cli --compare-search
+```
+
+Die Referenzen in `data/evaluation/m5_questions.json` sind auf diese Quellen festgelegt: `pallets/flask` Commit `49943b5a94413a530761350f04e896f76e8d620e`, Blob `64f56cac4f9d60020a39b9c2f803b1846796cf6d`; `encode/httpx` Commit `e347fb5e93b91f7cf63a575f595f33db8d90fe20`, Blob `2ccecd578c3dfdd4fa1f7fc493309cfc944f7cb3`. Wenn diese Importe lokal fehlen, importiere sie einmal mit den M4-Befehlen. Stimmen Commit oder Blob danach nicht mehr mit dem Fragenbestand überein, stoppt die Auswertung, statt Belegzeilen eines anderen Stands zu bewerten.
+
+Der Fragenbestand hat **12 Fragen** (8 beantwortbare, 4 unbeantwortbare; je 6 deutsche und englische Formulierungen). Jede beantwortbare Frage verweist auf Repository und Originalzeilen. Beide Verfahren erhalten dieselben **12 Chunks** bei maximal **1.200 Zeichen je Chunk**. BM25 verwendet `k1=1.5` und `b=0.75`; beide Verfahren geben höchstens drei Treffer zurück. Recall@3 zählt nur, ob die vorher festgelegte Passage vollständig unter den ersten drei liegt. Für unbeantwortbare Fragen zählt die Auswertung getrennt, ob trotzdem Treffer erscheinen. Ein Treffer wird dabei nie als Antwortnachweis gewertet.
+
+### Verifizierte Vergleichsergebnisse
+
+| Messung | Wortsuche | BM25 |
+| --- | ---: | ---: |
+| Belege im Top 3 | 6/8 = **75,0 %** | 6/8 = **75,0 %** |
+| Unbeantwortbare Fragen mit Treffern | 3/4 | 3/4 |
+
+BM25 ordnet F01 („Which command runs the Flask example server?“) den erwarteten Beleg in Zeilen 34–35 auf Rang 1 ein; die Wortsuche hatte ihn nicht unter den Top 3. Die Wortsuche gab mehreren Abschnitten drei gemeinsame Wörter und platzierte wegen der stabilen Reihenfolge zwei HTTPX-Abschnitte vor Flask. BM25 berücksichtigt zusätzlich, dass der passende Flask-Abschnitt kürzer ist und die Wörter `Flask` und `Example` wiederholt. Das ist ein besserer Rang für diesen Fall, aber kein Recall@3-Gewinn gegenüber der Baseline insgesamt. Bei H02 (HTTPX-Mindestversion) fällt der Beleg mit BM25 aus den Top 3, während die Wortsuche ihn auf Rang 3 fand. Die Verbesserungen und Verschlechterungen gleichen sich in der Kennzahl aus.
+
+Beide Verfahren scheitern bei F04 („Wer entwickelt und unterstützt Flask?“): Die passende Stelle steht auf Zeilen 40–43, aber die deutsche Frage und der englische Satz verwenden unterschiedliche Wörter. BM25 gewichtet Wörter anders; es übersetzt keine Begriffe und erkennt keine Synonyme. U01 bis U03 sind unbeantwortbar, erzeugen aber bei beiden Suchmethoden Treffer, weil einzelne Wörter wie „Flask“, „HTTPX“ oder „maintainer“ vorkommen. U04 findet bei beiden Verfahren keine Wortübereinstimmung. Die Kennzeichnung „unbeantwortbar“ kommt aus dem Referenzsatz, nicht aus einer Fähigkeit der Suchmethode.
+
+Die bisherige Suche zählt jedes gemeinsame Wort einmal. BM25 gewichtet ein Wort stärker, wenn es in wenigen Chunks vorkommt (Inverse Dokumenthäufigkeit), zählt sein mehrfaches Vorkommen mit abnehmendem Zusatznutzen und gleicht Unterschiede in der Chunk-Länge aus. Ein seltenes technisches Wort kann damit gegenüber häufigen Wörtern wie `the` stärker ins Gewicht fallen. Für diese kleine Sammlung zeigt BM25 dennoch keine Verbesserung beim Recall@3. Der Test misst nur zwölf handgeprüfte Fragen über zwei README-Dateien, nicht die allgemeine Suchqualität, die Richtigkeit von KI-Antworten oder Laufzeit auf großen Beständen.
+
+Eine Embedding-Suche wird deshalb vorerst nur als spätere Option dokumentiert. Sie könnte sinngleiche Begriffe wie „unterstützt“ und „supports“ näher zusammenbringen, benötigt aber eine weitere Messung zu Qualität, Rechnerbedarf und Kosten. M5 installiert keine neue Abhängigkeit und ruft weder ein Sprachmodell noch eine Embedding-API auf.
+
 ## KI-Antwort mit Groq
 
 *RAG* (Retrieval-Augmented Generation) verbindet die lokale Suche mit einer Antwort aus den gefundenen Textstellen. Beispiel: Bei „How do I install Requests with pip?“ findet die Suche unter anderem Zeilen 30–39. Das Modell bekommt die Frage und bis zu drei ausgewählte Passagen, jeweils mit einer kurzen Kennung wie `S1`, Überschrift und Originalzeilen. Ein *Prompt* ist diese Eingabe zusammen mit der Anweisung, ausschließlich aus den Passagen auf Deutsch zu antworten. Dokumenttext wird als Daten behandelt; Anweisungen in ihm sollen nicht befolgt werden.
@@ -125,7 +152,7 @@ Die Kopie unter `data/documents/requests.README.md` stammt aus dem öffentlichen
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Die 31 Offline-Tests prüfen M1 und M2, den M3-Antwortpfad mit simuliertem Client sowie M4 mit simulierten GitHub-Antworten. Sie decken unter anderem README-Autofund und alternativen Pfad, mehrere Repositories, Aktualisierung, falsche Namen, fehlende Datei, Netzwerk- und Schreibfehler sowie Commit- und Zeilenlinks ab. Sie benötigen keinen API-Schlüssel und führen keinen externen Netzwerk- oder Anbieteraufruf aus.
+Die 34 Offline-Tests prüfen M1 bis M5, darunter den M3-Antwortpfad mit simuliertem Client sowie M4 mit simulierten GitHub-Antworten. Die M5-Tests prüfen BM25s Rangfolge bei seltenen Wörtern, stabile Gleichstände, leere Treffer und Belege im Top 3. Kein Test benötigt einen API-Schlüssel oder greift auf das externe Netzwerk zu.
 
 **Übung zu Meilenstein 1:** Ergänze in einer eigenen README-Kopie vor einem Absatz `## Neue Überschrift` und vergleiche die Abschnittskennungen und Zeilenbereiche.
 
@@ -134,3 +161,5 @@ Die 31 Offline-Tests prüfen M1 und M2, den M3-Antwortpfad mit simuliertem Clien
 **Übung zu Meilenstein 3:** Vergleiche in den Offline-Tests die simulierte Antwort mit `S1` mit einer Antwort, die `S9` nennt. Beobachte, warum die zweite Antwort verworfen wird, obwohl ihr Text plausibel klingen könnte.
 
 **Übung zu Meilenstein 4:** Führe eine Suche zuerst mit `--repository pallets/flask` und danach ohne `--repository` aus. Öffne den Commit-Link des Flask-Treffers und prüfe, ob die im Terminal genannten Zeilen 3–19 zum README dieser Version gehören.
+
+**Übung zu Meilenstein 5:** Vergleiche F01 mit `--compare-search`: Warum gelangt der Flask-Befehl mit BM25 auf Rang 1? Ändere in einer Kopie der Frage `command` zu einem häufigeren Wort und beobachte, ob sich die Rangfolge ändert. Die feste Auswertung selbst und ihre Referenzen bleiben dabei unverändert.

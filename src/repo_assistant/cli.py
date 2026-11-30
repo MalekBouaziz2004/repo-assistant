@@ -6,7 +6,10 @@ from pathlib import Path
 import sys
 
 from .documents import read_document, split_markdown
-from .evaluation import evaluate, git_blob_sha, load_questions
+from .evaluation import (
+    compare_search_methods, evaluate, git_blob_sha, load_comparison_reference,
+    load_questions, validate_comparison_corpus,
+)
 from .generation import GenerationError, GroqClient, generate_answer
 from .github_import import GitHubClient, ImportError, ImportStore, fetch_readme, validate_repository
 from .retrieval import search
@@ -15,6 +18,7 @@ from .retrieval import search
 DEFAULT_DOCUMENT = Path("data/documents/requests.README.md")
 DEFAULT_SOURCE = Path("data/documents/requests.source.json")
 DEFAULT_QUESTIONS = Path("data/evaluation/questions.json")
+DEFAULT_M5_QUESTIONS = Path("data/evaluation/m5_questions.json")
 DEFAULT_IMPORTS = Path("data/imports")
 
 
@@ -86,6 +90,7 @@ def main() -> int:
     action.add_argument("--import-repo", metavar="owner/name", help="Öffentliches GitHub-README importieren oder aktualisieren")
     action.add_argument("--search-imports", metavar="FRAGE", help="Alle importierten READMEs lokal durchsuchen")
     action.add_argument("--list-imports", action="store_true", help="Importierte Repositories und ihren Stand anzeigen")
+    action.add_argument("--compare-search", action="store_true", help="Wortsuche und BM25 offline auf M5-Referenzfragen vergleichen")
     parser.add_argument("--readme-path", help="README-Pfad im Repository (nur mit --import-repo)")
     parser.add_argument("--repository", help="Suche auf ein importiertes owner/name begrenzen")
     args = parser.parse_args()
@@ -93,6 +98,56 @@ def main() -> int:
         parser.error("--readme-path benötigt --import-repo")
     if args.repository and args.search_imports is None:
         parser.error("--repository benötigt --search-imports")
+    if args.compare_search:
+        try:
+            reference = load_comparison_reference(DEFAULT_M5_QUESTIONS)
+            store = ImportStore(DEFAULT_IMPORTS)
+            records = store.records()
+            texts = {}
+            chunks = []
+            for repository in reference["repositories"]:
+                record = records.get(repository.casefold())
+                if record is None:
+                    raise ValueError(f"{repository} fehlt lokal. Importiere es vor der Offline-Auswertung.")
+                text = store.load_text(record)
+                texts[repository] = text
+                repository_chunks = split_markdown(text, repository, reference["max_chars"])
+                chunks.extend(repository_chunks)
+            validate_comparison_corpus(reference, records, texts)
+            line_counts = {repository: len(text.splitlines()) for repository, text in texts.items()}
+            for case in reference["questions"]:
+                for span in case["evidence"]:
+                    passage_exists = any(
+                        chunk.document_id == span["repository"]
+                        and chunk.start_line <= span["start_line"]
+                        and chunk.end_line >= span["end_line"]
+                        for chunk in chunks
+                    )
+                    if span["end_line"] > line_counts[span["repository"]] or not passage_exists:
+                        raise ValueError(f"Belegzeilen passen nicht zu den Chunks in {case['id']}.")
+            result = compare_search_methods(reference, chunks, limit=3)
+        except (ImportError, ValueError) as exc:
+            print(f"Fehler: {exc}", file=sys.stderr)
+            return 1
+        print("M5: Offline-Vergleich auf festgehaltenen Importen")
+        for repository, expected in reference["repositories"].items():
+            print(f"- {repository}: {expected['path']} @ {expected['commit']} | Blob {expected['blob_sha']}")
+        print(f"Fragen: {len(reference['questions'])} (beantwortbar: {result.overlap.answerable}; "
+              f"unbeantwortbar: {result.overlap.unanswerable}), Chunks: {len(chunks)}, max. Zeichen/Chunk: {reference['max_chars']}")
+        print("Wortsuche: unterschiedliche gemeinsame Wörter | BM25: k1=1.5, b=0.75 | beide: Top 3")
+        for case in result.cases:
+            if case.answerable:
+                overlap = f"Rang {case.overlap_rank}" if case.overlap_rank else "nicht Top 3"
+                bm25 = f"Rang {case.bm25_rank}" if case.bm25_rank else "nicht Top 3"
+                print(f"{case.question_id}: Beleg | Wortsuche {overlap}; BM25 {bm25}")
+            else:
+                overlap = "Treffer" if case.overlap_hits else "keine Treffer"
+                bm25 = "Treffer" if case.bm25_hits else "keine Treffer"
+                print(f"{case.question_id}: unbeantwortbar | Wortsuche: {overlap}; BM25: {bm25}")
+        for label, summary in [("Wortsuche", result.overlap), ("BM25", result.bm25)]:
+            print(f"{label} Recall@3: {summary.found}/{summary.answerable} = {summary.recall_at_3:.1%}; "
+                  f"unbeantwortbare Fragen mit Treffern: {summary.unanswerable_with_hits}/{summary.unanswerable}")
+        return 0
     if args.import_repo or args.search_imports is not None or args.list_imports:
         store = ImportStore(DEFAULT_IMPORTS)
         try:

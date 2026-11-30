@@ -2,7 +2,7 @@
 
 ## Zweck und Status
 
-Dieses Dokument beschreibt die vorhandene Anwendung und den schrittweisen Zielaufbau. M1–M4 sind implementiert. Die Anwendung liest das mitgelieferte Requests-README, teilt es in Abschnitte mit Originalzeilen, sucht lokal nach Wortüberschneidungen und wertet zehn feste Fragen offline aus. Der vorhandene M3-Groq-Antwortpfad ist mit simuliertem Client geprüft; ein echter Groq-Aufruf steht aus. M4 kann mehrere öffentliche GitHub-READMEs lokal importieren und durchsuchen.
+Dieses Dokument beschreibt die vorhandene Anwendung und den schrittweisen Zielaufbau. M1–M5 sind implementiert. Die Anwendung liest das mitgelieferte Requests-README, teilt es in Abschnitte mit Originalzeilen, sucht lokal nach Wortüberschneidungen oder BM25 und vergleicht beide Verfahren offline anhand fest gepinnter Fragen zu Flask und HTTPX. Der vorhandene M3-Groq-Antwortpfad ist mit simuliertem Client geprüft; ein echter Groq-Aufruf steht aus. M4 kann mehrere öffentliche GitHub-READMEs lokal importieren und durchsuchen.
 
 Repo Assistant verwendet Dokumentation als Wissensquelle. Der Einstieg ist ein Python-Programm im Terminal. Die Dokumentsuche läuft lokal, die Textgenerierung bei Groq im kostenlosen Tarif. Dafür werden Frage und ausgewählte öffentliche Passagen übertragen.
 
@@ -14,7 +14,7 @@ Repo Assistant verwendet Dokumentation als Wissensquelle. Der Einstieg ist ein P
 | Bedienung | Terminal | Sichtbare Zwischenergebnisse beim Lernen |
 | Quelldaten | Mitgeliefertes Requests-README sowie ausdrücklich importierte öffentliche GitHub-READMEs | Reproduzierbare Versuche über Projektgrenzen |
 | Zerlegung | Markdown-Abschnitte mit Zeilenangaben und Größenbegrenzung | Nachvollziehbare Quellen und begrenzter Kontext |
-| Suche | Zunächst Wortübereinstimmungen | Einfach messbare Ausgangsversion |
+| Suche | Wortüberschneidungen als Baseline plus BM25 als messbarer Vergleich | BM25 beeinflusst seltene Wörter und Chunk-Längen; sein Nutzen wird auf denselben Daten geprüft |
 | Generierung | Groq-Free-Tarif, `GROQ_MODEL` aus der Umgebung | Gehostete Verarbeitung bei einem Budget von 0 Euro |
 | Speicherung | UTF-8-Dateien nach Git-Blob-Hash plus atomische JSON-Manifestdatei | Vollständige Updates und lokale Quellenprüfung |
 | Verifikation | Kleine Offline-Tests mit `unittest`; feste Referenzfragen ab Meilenstein 2 | Wiederholbare Prüfungen ohne API-Verbrauch |
@@ -30,6 +30,10 @@ Der Inhalt wird als unveränderliche Datei nach Blob-Hash unter `data/imports/ob
 Bei Offline-Suchen meldet der Terminalstatus den beim Import festgehaltenen Commit. Er behauptet nicht, dass dieser Commit heute noch der neueste ist: Dafür wäre ein erneuter API-Aufruf nötig. Scheitert ein Update, nachdem ein neuer Remote-Commit festgestellt wurde, speichert die Anwendung den Fehlerstatus samt erkanntem Commit und meldet die lokale Kopie als veraltet. Bei einem früheren Netzwerkfehler ist die Aktualität unbekannt.
 
 Bei einer Frage bewertet die vorhandene Wortsuche Abschnitte entweder aus einem lokalen Pfad, dem eingebauten Requests-Beispiel oder allen importierten Repositories. Die Option `--repository` begrenzt M4 auf ein Projekt. Jeder Chunk hat dessen Repository-Kennung sowie seine Originalzeilen. Die Trefferquelle wird aus dem zugehörigen Manifest-`source_url` mit Commit und Zeilenfragment gebildet. Schon diese Treffer bilden eine nutzbare Ausgabe. Für die bestehende M3-RAG-Version wird aus Frage und Treffern ein Prompt erstellt. Ein Prompt besteht hier aus Arbeitsanweisung und Eingaben für das Sprachmodell.
+
+Der M5-Vergleich lädt nur die bereits importierten Dateien aus `data/imports/`. Die versionierte Referenzdatei bindet jede Frage an Commit und Blob-Hash von Flask und HTTPX. Nach Hash- und Zeilenprüfung erstellt die Anwendung die Chunk-Liste einmal und gibt dieselbe Liste und dieselben Fragen an Wortsuche und BM25. Für BM25 berechnet sie die Häufigkeit eines Wortes in den Chunks, seine Dokumenthäufigkeit und die mittlere Chunk-Länge. `k1=1.5` begrenzt den Zusatznutzen wiederholter Wörter; `b=0.75` gleicht die Chunk-Länge teilweise aus. Die IDF-Gewichtung erhöht seltene Wörter. Beide Ranglisten werden auf drei Treffer begrenzt und mit denselben erwarteten Passagen verglichen.
+
+Referenzfragen sind explizit beantwortbar oder unbeantwortbar. Recall@3 zählt nur die beantwortbaren Fälle mit vollständig getroffenem erwarteten Zeilenbereich. Unbeantwortbare Fragen werden separat danach ausgewertet, ob Treffer erscheinen. Ein Treffer führt dadurch nicht automatisch zum Status „beantwortet“.
 
 Der API-Client überträgt diesen Prompt und empfängt die Antwort. Anschließend prüft die Anwendung die Quellenkennungen und zeigt Antwort und Quellen an. Wenn kein Treffer vorliegt, meldet sie fehlende Belege ohne API-Aufruf. Ein Suchtreffer kann thematisch ähnlich sein und trotzdem die Frage offenlassen. Deshalb wird auch dieser Fall in der Antwortbewertung geprüft.
 
@@ -48,11 +52,12 @@ Die Einträge werden mit dem jeweils passenden Meilenstein angelegt.
 | data/documents/ | Mitgeliefertes öffentliches Requests-Beispieldokument samt Herkunft |
 | data/imports/ | Lokaler, ignorierter Importbestand: Manifest und Inhalte nach Blob-Hash |
 | data/evaluation/questions.json | Fragen mit erwarteten Belegen |
+| data/evaluation/m5_questions.json | Mehrprojekt-Fragen mit gepinnten Commits, Hashes und Belegzeilen |
 | tests/ | Kleine deterministische Prüfungen |
 | .env.example | Konfigurationsnamen mit leeren Beispielwerten |
 | pyproject.toml | Python-Paket und benötigte Abhängigkeiten |
 
-Für M1 genügten Dokumentverarbeitung, CLI und zugehörige Prüfungen. M2 ergänzte Retrieval, Offline-Auswertung und Referenzfragen. M3 nutzt `generation.py` mit einem einzelnen HTTP-Aufruf und Quellenprüfung. M4 ergänzt den authentifizierungsfreien öffentlichen GitHub-Importer und Mehrprojekt-Suche. Ausführbare Befehle stehen zusammen mit ihrer Implementierung im README.
+Für M1 genügten Dokumentverarbeitung, CLI und zugehörige Prüfungen. M2 ergänzte Retrieval, Offline-Auswertung und Referenzfragen. M3 nutzt `generation.py` mit einem einzelnen HTTP-Aufruf und Quellenprüfung. M4 ergänzt den authentifizierungsfreien öffentlichen GitHub-Importer und Mehrprojekt-Suche. M5 vergleicht Wortsuche und BM25 auf demselben lokalen Mehrprojektbestand. Ausführbare Befehle stehen zusammen mit ihrer Implementierung im README.
 
 ## Daten und Quellen
 
@@ -65,6 +70,8 @@ Bei importierten Dokumenten ist die Repository-Kennung die Dokumentkennung; Absc
 Für den Modellaufruf bekommen die ausgewählten Treffer kurze Kennungen wie S1 und S2. Die Anwendung verwaltet die Zuordnung zu den Originalquellen. Sie bildet Links selbst aus gespeicherten Quelldaten, beispielsweise mit einem Commit und einem GitHub-Zeilenfragment.
 
 Die Quellenprüfung stellt fest, ob eine angeführte Kennung tatsächlich übergeben wurde. Ob die Passage die Aussage inhaltlich stützt, wird mit den Referenzfragen und einer menschlichen Prüfung bewertet.
+
+Für die Suchauswertung in `evaluation.py` wird eine Passage nur dann als Treffer gezählt, wenn Repository und Chunk-Zeilen den festgelegten Belegbereich vollständig enthalten. Jede Frage hat eine explizite Antwortbarkeitskennzeichnung. Die Referenzdatei nennt genau die Commits und Blob-Hashes, für die die Zeilen überprüft wurden; abweichende lokale Importe führen zu einem Fehler statt zu einer stillen Neuauswertung.
 
 ## Konfiguration und API-Verbrauch
 
@@ -86,9 +93,9 @@ Eine fehlende oder unbekannte Quellenkennung führt zu einer verständlichen Mel
 
 ## Verifikation
 
-Offline-Tests prüfen die Erhaltung von Dokumentinhalt und Quellzeilen, die Suchrangfolge, M3-Quellenkennungen sowie M4-Imports mit simulierten GitHub-Antworten und simuliertem Transport. Sie decken Auto-README, alternative Pfade, Aktualisierung, mehrere Projekte, falsche Namen, fehlende Dateien, Netzwerkfehler, Schreibfehler und Commit-/Zeilenlinks ab. Tests benötigen keinen Schlüssel, rufen kein Netzwerk auf und verbrauchen kein API-Kontingent. Zusätzlich wurden Flask und HTTPX am 30. November 2026 live über die öffentliche GitHub-API ohne Anmeldung importiert und ihre Quellenlinks lokal geprüft.
+Offline-Tests prüfen die Erhaltung von Dokumentinhalt und Quellzeilen, die Wortsuche, BM25-Rangfolge und Gleichstände, Recall@3 und unbeantwortbare Treffer, M3-Quellenkennungen sowie M4-Imports mit simulierten GitHub-Antworten und simuliertem Transport. Sie decken Auto-README, alternative Pfade, Aktualisierung, mehrere Projekte, falsche Namen, fehlende Dateien, Netzwerkfehler, Schreibfehler und Commit-/Zeilenlinks ab. Alle 34 Tests laufen ohne externe Netzwerk- oder KI-Aufrufe. Zusätzlich wurden Flask und HTTPX am 30. November 2026 live über die öffentliche GitHub-API ohne Anmeldung importiert und ihre Quellenlinks lokal geprüft.
 
-Die Evaluation hält Dokumentversion, Fragen, Suchverfahren, Promptversion und bei KI-Antworten den Modellnamen fest. Retrieval wird über den Anteil beantwortbarer Fragen mit richtigem Beleg in den ersten drei Treffern gemessen. Die Antwortprüfung bewertet Aussage, Beleg und Umgang mit fehlendem Wissen separat. So bleibt sichtbar, an welcher Stelle ein Fehler entstanden ist.
+Die M2-Auswertung hält die Requests-Version, Fragekennungen und Chunk-Größe fest. M5 hält zusätzlich beide Repository-Commits, Blob-Hashes, 12 Fragen, Chunk-Größe und BM25-Parameter fest. Im derzeit gemessenen Bestand erreichen beide Verfahren 6/8 = 75 % Recall@3; bei 3/4 unbeantwortbaren Fragen liefern sie trotzdem Treffer. Das belegt für diesen Testsatz keine Recall-Verbesserung durch BM25. Die Antwortprüfung bewertet Aussage, Beleg und Umgang mit fehlendem Wissen separat und ist nicht Teil dieses M5-Suchvergleichs.
 
 ## Technische Referenzen
 

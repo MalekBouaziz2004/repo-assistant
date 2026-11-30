@@ -13,7 +13,7 @@ Die Umsetzung beginnt mit einem README im Terminal und wächst anhand gemessener
 - [x] Meilenstein 2 — Suche und Referenzfragen
 - [x] Meilenstein 3 — KI-Antwort mit Quellen (offline implementiert; Live-Prüfung offen)
 - [x] Meilenstein 4 — Mehrere öffentliche GitHub-Projekte
-- [ ] Meilenstein 5 — Qualität vergleichen und Portfolio-Demo
+- [x] Meilenstein 5 — Suchqualität vergleichen
 
 ## Meilenstein 1 — Dokumente verstehen
 
@@ -99,15 +99,25 @@ Der reproduzierbare Befehl `python -m repo_assistant.cli --evaluate` prüfte zue
 
 **Offline-Verifikation:** Alle 31 Tests bestanden. Die acht M4-Tests verwenden simulierte API-Antworten und prüfen README-Autofund, alternative Pfade, mehrere Repositories, Update ohne Duplikat, Aufbewahrung der alten Version nach Schreib- oder Netzwerkfehler, falsche Repository-Namen, fehlende README-Dateien sowie Commit- und Zeilenlinks. Kein Test greift auf das Netzwerk zu. Der M3-Groq-Pfad wird weiterhin nur mit simuliertem Client geprüft; ein Live-Aufruf und die inhaltliche Bewertung echter KI-Antworten bleiben ausstehend.
 
-## Meilenstein 5 — Vergleich und Portfolio
+## Meilenstein 5 — Suchqualität vergleichen
 
-**Lernziel** ist die Beurteilung einer Verbesserung anhand derselben Fragen.
+**Lernziel** ist zu verstehen, wie eine andere Rangfunktion die Treffer ändert, wie Recall@3 gemessen wird und warum Treffer keine ausreichenden Belege garantieren.
 
-Untersuche anhand des dokumentierten Suchfehlers, ob BM25 oder eine Suche mit Embeddings sinnvoll ist. BM25 gewichtet unter anderem seltene Wörter. Embeddings stellen Texte als Zahlenvektoren dar und ermöglichen Vergleiche nach Bedeutung.
+**Umsetzung** — Die bisherige Wortsuche bleibt als Baseline erhalten. `search_bm25` ist eine kleine Standardbibliotheks-Implementierung von Okapi BM25. Der Befehl `--compare-search` lädt die bereits lokal importierten, auf Commit und Blob geprüften Flask- und HTTPX-READMEs, erstellt genau eine Chunk-Liste und wertet beide Methoden auf den gleichen zwölf Fragen aus. Unbeantwortbare Fälle werden aus Recall@3 ausgeschlossen und separat nach vorhandenen Treffern gezählt. Die Fragen und erwarteten Zeilen stehen in `data/evaluation/m5_questions.json`.
 
-Prüfe vor der Auswahl einer Embedding-Lösung deren Ressourcenbedarf und kostenlose Nutzbarkeit. Eine kleine CPU-Lösung kann auf dem Laptop getestet werden, sofern dessen Ausstattung reicht. Eine kostenlose gehostete Lösung ist ebenfalls möglich. Erhalte die bisherige Suche als Vergleich.
+**Fertig**, wenn beide Verfahren mit denselben Dokumenten, Chunks und Fragen wiederholbar ausgewertet werden und passende Belegzeilen verifiziert sind. Eine Verbesserung wird nur behauptet, wenn die Kennzahl sie zeigt.
 
-**Fertig**, wenn eine Ausgangsversion und eine Änderung auf demselben Dokumentstand verglichen wurden. Dokumentiere Trefferqualität, Antwortfehler, Laufzeit und API-Aufrufe. Wähle einige zusätzliche, vorher unbenutzte Fragen, um die Verbesserung zu prüfen. Ergänze README und eine kurze Demo mit einem gelungenen und einem fehlgeschlagenen Fall.
+**Verifizierter Stand nach M5 am 30. November 2026:** Die zwei geprüften Dokumente sind `pallets/flask` Commit `49943b5a94413a530761350f04e896f76e8d620e` / Blob `64f56cac4f9d60020a39b9c2f803b1846796cf6d` und `encode/httpx` Commit `e347fb5e93b91f7cf63a575f595f33db8d90fe20` / Blob `2ccecd578c3dfdd4fa1f7fc493309cfc944f7cb3`. Der Fragenbestand umfasst 12 Fälle (8 beantwortbare, 4 unbeantwortbare; 6 deutsche, 6 englische), mit Referenzstellen aus beiden READMEs. Chunk-Größe: maximal 1.200 Zeichen; erzeugt wurden 12 Chunks. BM25-Parameter: `k1=1.5`, `b=0.75`; beide Verfahren geben Top 3 aus.
+
+**Ergebnis:** Wortsuche **6/8 = 75,0 % Recall@3**; BM25 **6/8 = 75,0 %**. Bei beiden haben 3/4 unbeantwortbaren Fragen trotzdem Treffer. BM25 bringt F01 zum erwarteten Flask-Befehl auf Rang 1, während die Wortsuche diese Passage nicht unter Top 3 hat. Bei H02 findet die Wortsuche den Python-Mindestversionsbeleg auf Rang 3, BM25 nicht unter Top 3. Bei F04 („Wer entwickelt und unterstützt Flask?“) helfen beide nicht, da deutsche Frage und englischer Beleg unterschiedliche Wörter nutzen. Daher zeigt dieser kleine Testdatensatz keine allgemeine Verbesserung durch BM25, sondern eine Verschiebung einzelner Ränge.
+
+Die Auswertung liest nur lokale Importdateien und stellt keine GitHub-, Groq- oder Embedding-Anfrage. Sie bricht ab, wenn lokale Commit- oder Blob-Metadaten von den geprüften Referenzen abweichen. Alle 34 Offline-Tests bestanden, einschließlich BM25-Rangfolge für seltene Wörter, deterministischer Gleichstände, leerer Treffer, Belegprüfung im Top 3 und separater Zählung unbeantwortbarer Treffer.
+
+**Grenzen und nächste Option:** Zwölf Fragen zu zwei README-Dateien sind keine repräsentative Qualitätsmessung großer Repositories. BM25 gleicht Wort-Häufigkeit und Abschnittslänge aus, übersetzt aber keine Begriffe und erkennt keine Synonyme. Embeddings bleiben eine spätere Option, falls neue vorher festgelegte semantische Testfragen zeigen, dass BM25 diese Lücke nicht schließt. Vor einer solchen Änderung sind Ressourcenbedarf und Kosten erneut zu prüfen.
+
+**Übung** — Vergleiche F01 mit `--compare-search`. Ändere `command` in einer Kopie der Frage zu einem häufigeren Wort und beobachte die Rangänderung, ohne die festgelegte Evaluation zu verändern.
+
+Eine Portfolio-Demo und eine Bewertung echter KI-Antworten bleiben mögliche spätere Arbeiten, sind nicht Teil dieses Suchvergleichs.
 
 ## Mögliche spätere Erweiterungen
 

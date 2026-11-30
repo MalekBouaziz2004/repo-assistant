@@ -7,8 +7,8 @@ import sys
 import unittest
 
 from repo_assistant.documents import Chunk, read_document, split_markdown
-from repo_assistant.evaluation import evaluate, load_questions
-from repo_assistant.retrieval import search, words
+from repo_assistant.evaluation import compare_search_methods, evaluate, load_questions
+from repo_assistant.retrieval import search, search_bm25, words
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +34,42 @@ class RetrievalTests(unittest.TestCase):
     def test_empty_question(self) -> None:
         with self.assertRaisesRegex(ValueError, "nicht leere Frage"):
             search("  \t", [chunk(1, "alpha")])
+        with self.assertRaisesRegex(ValueError, "nicht leere Frage"):
+            search_bm25("  \t", [chunk(1, "alpha")])
+
+    def test_bm25_rare_terms_can_outrank_more_word_overlaps(self) -> None:
+        chunks = [
+            Chunk("doc", "decoy", "", 1, 1, "alpha beta gamma"),
+            Chunk("doc", "target", "", 2, 2, "alpha rareterm"),
+            Chunk("doc", "common-1", "", 3, 3, "beta gamma"),
+            Chunk("doc", "common-2", "", 4, 4, "beta gamma"),
+        ]
+        question = "alpha beta gamma rareterm"
+        self.assertEqual(search(question, chunks)[0].chunk.chunk_id, "decoy")
+        self.assertEqual(search_bm25(question, chunks)[0].chunk.chunk_id, "target")
+
+    def test_bm25_ties_are_stable_and_no_match_stays_empty(self) -> None:
+        chunks = [Chunk("z-doc", "later", "", 4, 4, "alpha"),
+                  Chunk("a-doc", "earlier", "", 2, 2, "alpha")]
+        self.assertEqual([hit.chunk.chunk_id for hit in search_bm25("alpha", chunks)], ["earlier", "later"])
+        self.assertEqual(search_bm25("absent", chunks), [])
+
+    def test_comparison_checks_exact_passage_and_counts_unanswerable_hits(self) -> None:
+        chunks = [
+            Chunk("repo", "evidence", "Install", 10, 12, "install package with pip"),
+            Chunk("repo", "decoy", "Project", 20, 20, "package overview"),
+        ]
+        reference = {"questions": [
+            {"id": "A", "question": "install package", "answerable": True,
+             "evidence": [{"repository": "repo", "start_line": 11, "end_line": 12}]},
+            {"id": "U", "question": "package license", "answerable": False, "evidence": []},
+        ]}
+        result = compare_search_methods(reference, chunks)
+        self.assertEqual(result.overlap.found, 1)
+        self.assertEqual(result.bm25.found, 1)
+        self.assertEqual(result.overlap.unanswerable_with_hits, 1)
+        self.assertEqual(result.bm25.unanswerable_with_hits, 1)
+        self.assertEqual(result.cases[0].overlap_rank, 1)
 
     def test_pinned_reference_lines_and_baseline(self) -> None:
         text = read_document(DOCUMENT)

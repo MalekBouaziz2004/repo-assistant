@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "max_chars": 1200,
+  "repositories": {
+    "pallets/flask": {
+      "path": "README.md",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "blob_sha": "64f56cac4f9d60020a39b9c2f803b1846796cf6d"
+    },
+    "encode/httpx": {
+      "path": "README.md",
+      "commit": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+      "blob_sha": "2ccecd578c3dfdd4fa1f7fc493309cfc944f7cb3"
+    }
+  },
+  "questions": [
+    {
+      "id": "F01",
+      "language": "en",
+      "question": "Which command runs the Flask example server?",
+      "answerable": true,
+      "evidence": [{"repository": "pallets/flask", "start_line": 34, "end_line": 35}]
+    },
+    {
+      "id": "F02",
+      "language": "de",
+      "question": "Was für eine Art Webframework ist Flask?",
+      "answerable": true,
+      "evidence": [{"repository": "pallets/flask", "start_line": 5, "end_line": 9}]
+    },
+    {
+      "id": "F03",
+      "language": "en",
+      "question": "Does Flask enforce project layout or dependencies?",
+      "answerable": true,
+      "evidence": [{"repository": "pallets/flask", "start_line": 11, "end_line": 14}]
+    },
+    {
+      "id": "F04",
+      "language": "de",
+      "question": "Wer entwickelt und unterstützt Flask?",
+      "answerable": true,
+      "evidence": [{"repository": "pallets/flask", "start_line": 40, "end_line": 43}]
+    },
+    {
+      "id": "H01",
+      "language": "en",
+      "question": "How do I install HTTPX with optional HTTP/2 support?",
+      "answerable": true,
+      "evidence": [{"repository": "encode/httpx", "start_line": 98, "end_line": 104}]
+    },
+    {
+      "id": "H02",
+      "language": "de",
+      "question": "Welche Python-Version benötigt HTTPX mindestens?",
+      "answerable": true,
+      "evidence": [{"repository": "encode/httpx", "start_line": 104, "end_line": 104}]
+    },
+    {
+      "id": "H03",
+      "language": "en",
+      "question": "Which dependency implements HTTPX's underlying transport?",
+      "answerable": true,
+      "evidence": [{"repository": "encode/httpx", "start_line": 124, "end_line": 127}]
+    },
+    {
+      "id": "H04",
+      "language": "de",
+      "question": "Lässt sich HTTPX im asynchronen Stil aufrufen?",
+      "answerable": true,
+      "evidence": [{"repository": "encode/httpx", "start_line": 16, "end_line": 16}]
+    },
+    {
+      "id": "U01",
+      "language": "en",
+      "question": "Who is the current lead maintainer of Flask?",
+      "answerable": false,
+      "evidence": []
+    },
+    {
+      "id": "U02",
+      "language": "de",
+      "question": "Welche GraphQL-Subscription-API bietet HTTPX?",
+      "answerable": false,
+      "evidence": []
+    },
+    {
+      "id": "U03",
+      "language": "en",
+      "question": "Does the Flask README describe Kubernetes deployment?",
+      "answerable": false,
+      "evidence": []
+    },
+    {
+      "id": "U04",
+      "language": "de",
+      "question": "Welche Aufgabe erfüllt das Quanten-Zorbax-Protokoll?",
+      "answerable": false,
+      "evidence": []
+    }
+  ]
+}
