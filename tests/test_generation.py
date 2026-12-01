@@ -1,6 +1,6 @@
-"""Offline RAG checks with simulated Groq responses and transport."""
+"""Offline RAG checks with simulated Gemini SDK responses and transport."""
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -8,14 +8,15 @@ from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
-from urllib import error
+from google import genai
+import httpx2
 
 from repo_assistant import cli
 from repo_assistant.documents import Chunk, read_document, split_markdown
 from repo_assistant.evaluation import load_questions
 from repo_assistant.generation import (
-    API_URL, MAX_COMPLETION_TOKENS, MAX_CONTEXT_CHARS, MAX_ERROR_BYTES, TIMEOUT_SECONDS,
-    GenerationError, GroqClient, generate_answer, prepare_passages,
+    ANSWER_SCHEMA, MAX_COMPLETION_TOKENS, MAX_CONTEXT_CHARS, MAX_RESPONSE_BYTES, TIMEOUT_SECONDS,
+    GenerationError, GeminiClient, generate_answer, prepare_passages,
 )
 from repo_assistant.retrieval import Hit, search
 
@@ -58,7 +59,7 @@ class GenerationTests(unittest.TestCase):
         self.assertIn(question, client.calls[0][1]["content"])
         self.assertIn("[S1]", client.calls[0][1]["content"])
         self.assertIn("python -m pip install requests", client.calls[0][1]["content"])
-        self.assertNotIn("GROQ_API_KEY", str(client.calls))
+        self.assertNotIn("GEMINI_API_KEY", str(client.calls))
 
     def test_no_evidence_skips_client(self) -> None:
         question, hits = self.case_hits("Q05")
@@ -95,189 +96,178 @@ class GenerationTests(unittest.TestCase):
         self.assertLessEqual(len(context), MAX_CONTEXT_CHARS)
         self.assertEqual([(item.source_id, item.hit.chunk.chunk_id) for item in passages], [("S1", "small")])
 
-    def test_client_sends_one_bounded_request_without_retries(self) -> None:
-        calls = []
-        def transport(request, timeout):
-            calls.append((request, timeout))
-            response = {"choices": [{"finish_reason": "stop", "message": {"content": "{}"}}]}
-            return io.BytesIO(json.dumps(response).encode("utf-8"))
-        client = GroqClient("dummy-key", "openai/gpt-oss-20b", transport)
-        self.assertEqual(client.complete([{"role": "user", "content": "test"}]), "{}")
+    def setUp(self) -> None:
+        guard = patch("socket.socket.connect", side_effect=AssertionError("External network forbidden"))
+        guard.start()
+        self.addCleanup(guard.stop)
+
+    @contextmanager
+    def sdk_transport(self, handler):
+        """Use the real SDK, with HTTP replaced by an in-memory transport."""
+        calls, options = [], []
+        real_client = genai.Client
+        def transport(request):
+            calls.append(request)
+            return handler(request)
+        def factory(**kwargs):
+            options.append(kwargs)
+            http_client = httpx2.Client(transport=httpx2.MockTransport(transport))
+            self.addCleanup(http_client.close)
+            kwargs["http_options"].httpx_client = http_client
+            return real_client(**kwargs)
+        with patch.dict(os.environ, {}, clear=True), patch("google.genai.Client", side_effect=factory):
+            yield calls, options
+
+    @staticmethod
+    def sdk_response(text=None, finish="STOP"):
+        answer = {"answerable": True, "answer": "Installiere mit pip. [S1]", "sources": ["S1"]}
+        return {"candidates": [{
+            "content": {"role": "model", "parts": [{"text": text if text is not None else json.dumps(answer)}]},
+            "finishReason": finish,
+        }]}
+
+    def test_sdk_sends_one_bounded_request_and_preserves_sources(self) -> None:
+        question, hits = self.case_hits("Q01")
+        model = "gemini-3.5-flash-lite"
+        with self.sdk_transport(lambda request: httpx2.Response(200, json=self.sdk_response())) as (calls, options):
+            result = generate_answer(question, hits, GeminiClient("dummy-key", model), SOURCE_URL)
+        self.assertEqual(result.sources[0].url, SOURCE_URL + "#L30-L39")
         self.assertEqual(len(calls), 1)
-        payload = json.loads(calls[0][0].data)
-        self.assertEqual(calls[0][1], TIMEOUT_SECONDS)
-        self.assertEqual(payload["max_completion_tokens"], MAX_COMPLETION_TOKENS)
-        self.assertEqual(payload["reasoning_effort"], "low")
-        self.assertEqual(payload["response_format"], {"type": "json_object"})
+        self.assertEqual(str(calls[0].url), f"https://generativelanguage.googleapis.com/v1/models/{model}:generateContent")
+        self.assertFalse(options[0]["enterprise"])
+        http_options = options[0]["http_options"]
+        self.assertEqual(http_options.timeout, TIMEOUT_SECONDS * 1000)
+        self.assertEqual(http_options.retry_options.attempts, 1)
+        self.assertTrue(all(value == TIMEOUT_SECONDS for value in calls[0].extensions["timeout"].values()))
+        payload = json.loads(calls[0].content)
+        config = payload["generationConfig"]
+        self.assertEqual(config["maxOutputTokens"], MAX_COMPLETION_TOKENS)
+        self.assertEqual(config["candidateCount"], 1)
+        self.assertEqual(config["responseMimeType"], "application/json")
+        self.assertEqual(config["responseJsonSchema"], ANSWER_SCHEMA)
+        self.assertEqual(config["thinkingConfig"]["thinking_level"], "MINIMAL")
+        self.assertNotIn("dummy-key", json.dumps(payload))
+        self.assertIn(question, payload["contents"][0]["parts"][0]["text"])
+        self.assertIn("Deutsch", payload["systemInstruction"]["parts"][0]["text"])
+        self.assertFalse(payload.get("tools"))
 
-    def test_provider_failures_do_not_echo_secret_or_response(self) -> None:
-        failures = [
-            (error.HTTPError(API_URL, 400, "secret-provider-body", None, None), "Modell oder Anfrage"),
-            (error.HTTPError(API_URL, 401, "secret-provider-body", None, None), "API-Schlüssel"),
-            (error.HTTPError(API_URL, 402, "secret-provider-body", None, None), "keinen kostenpflichtigen Tarif"),
-            (error.HTTPError(API_URL, 403, "secret-provider-body", None, None), "GROQ_FREE_TIER_CONFIRMED=1 beweist den Zugang nicht"),
-            (error.HTTPError(API_URL, 429, "secret-provider-body", None, None), "Rate-Limit"),
-            (error.HTTPError(API_URL, 404, "secret-provider-body", None, None), "Modell"),
-            (TimeoutError(), "30 Sekunden"),
-            (error.URLError(TimeoutError()), "30 Sekunden"),
-            (error.URLError("secret-provider-body"), "Netzwerkfehler"),
-        ]
-        for failure, expected in failures:
-            with self.subTest(expected=expected):
-                def transport(request, timeout):
-                    raise failure
-                with self.assertRaises(GenerationError) as raised:
-                    GroqClient("dummy-key", "openai/gpt-oss-20b", transport).complete([])
-                self.assertIn(expected, str(raised.exception))
-                self.assertNotIn("secret-provider-body", str(raised.exception))
-                self.assertNotIn("dummy-key", str(raised.exception))
-                if isinstance(failure, error.HTTPError) and failure.code == 403:
-                    self.assertIn("Settings → Organization → Limits", str(raised.exception))
-                    self.assertIn("Settings → Projects → Limits", str(raised.exception))
-                    self.assertIn("kein Modellwechsel", str(raised.exception))
-
-    def test_truncated_provider_answer_is_rejected(self) -> None:
-        def transport(request, timeout):
-            response = {"choices": [{"finish_reason": "length", "message": {"content": "partial"}}]}
-            return io.BytesIO(json.dumps(response).encode("utf-8"))
-        with self.assertRaisesRegex(GenerationError, "Längenlimit"):
-            GroqClient("dummy-key", "openai/gpt-oss-20b", transport).complete([])
-
-    def test_http_permission_details_distinguish_organization_and_project(self) -> None:
-        for code, hint in [
-            ("model_permission_blocked_org", "Die Organisation sperrt dieses Modell."),
-            ("model_permission_blocked_project", "Das Projekt sperrt dieses Modell."),
-        ]:
-            with self.subTest(code=code):
-                body = io.BytesIO(json.dumps({"error": {
-                    "code": code, "type": "permissions_error", "message": "secret-provider-message",
-                }, "headers": {"Authorization": "secret-header"}}).encode())
-                failure = error.HTTPError(API_URL, 403, "secret-reason", {"X-Secret": "secret-header"}, body)
-                with patch("repo_assistant.generation.request.urlopen", side_effect=failure) as transport:
+    def test_api_errors_hide_sensitive_details_without_retries(self) -> None:
+        question, hits = self.case_hits("Q01")
+        cases = [(400, "Anfrage abgelehnt"), (401, "API-Schlüssel"), (402, "keinen bezahlten Tarif"),
+                 (403, "Projektberechtigung"), (404, "GEMINI_MODEL"), (429, "Kontingent"),
+                 (500, "internen Fehler"), (503, "überlastet"), (504, "Zeitüberschreitung")]
+        for status, expected in cases:
+            with self.subTest(status=status):
+                body = {"error": {"code": status, "status": "secret-status", "message": "secret-message dummy-key"}}
+                with self.sdk_transport(lambda request: httpx2.Response(status, json=body)) as (calls, _):
                     with self.assertRaises(GenerationError) as raised:
-                        GroqClient("dummy-key", "configured-model").complete([])
-                message = str(raised.exception)
-                self.assertIn(f"HTTP 403; Fehlercode: {code}", message)
-                self.assertIn("Fehlertyp: permissions_error", message)
-                self.assertIn(hint, message)
-                for secret in ["secret-provider-message", "secret-header", "secret-reason", "dummy-key", "Authorization"]:
-                    self.assertNotIn(secret, message)
-                transport.assert_called_once()
-                self.assertEqual(json.loads(transport.call_args.args[0].data)["model"], "configured-model")
-                self.assertTrue(body.closed)
-
-    def test_http_missing_or_invalid_details_use_safe_fallback(self) -> None:
-        bodies = [
-            b"", b"not JSON secret-body", b"\xff", b"[]", b"null", b"{}",
-            b'{"error": null}', b'{"error": []}', b'{"error": {}}',
-            json.dumps({"error": {"code": 42, "type": ["permissions_error"]}}).encode(),
-            json.dumps({"error": {"code": "secret_identifier", "type": "secret_identifier"}}).encode(),
-            json.dumps({"error": {"code": "model_permission_blocked_org\nsecret-body", "type": False}}).encode(),
-            json.dumps({"error": {"code": "model_permission_blocked_org", "type": "permissions_error"},
-                        "padding": "x" * MAX_ERROR_BYTES}).encode(),
-        ]
-        for raw in bodies:
-            with self.subTest(body_length=len(raw)):
-                body = io.BytesIO(raw)
-                with patch.object(body, "read", wraps=body.read) as read:
-                    failure = error.HTTPError(API_URL, 403, "secret-reason", None, body)
-                    with patch("repo_assistant.generation.request.urlopen", side_effect=failure):
-                        with self.assertRaises(GenerationError) as raised:
-                            GroqClient("dummy-key", "configured-model").complete([])
-                    read.assert_called_once_with(MAX_ERROR_BYTES + 1)
-                message = str(raised.exception)
-                self.assertIn("fehlender Berechtigung", message)
-                self.assertIn("Diagnose: HTTP 403", message)
-                self.assertNotIn("Fehlercode:", message)
-                self.assertNotIn("Fehlertyp:", message)
-                self.assertNotIn("secret", message)
-                self.assertNotIn("dummy-key", message)
-
-        with patch("repo_assistant.generation.request.urlopen") as transport:
-            failure = error.HTTPError(API_URL, 403, "secret-reason", None, io.BytesIO())
-            with patch.object(failure, "read", side_effect=OSError("secret-read-error")):
-                transport.side_effect = failure
-                with self.assertRaisesRegex(GenerationError, "Diagnose: HTTP 403") as raised:
-                    GroqClient("dummy-key", "configured-model").complete([])
-                self.assertNotIn("secret-read-error", str(raised.exception))
-
-    def test_http_error_fields_are_validated_independently(self) -> None:
-        for fields, expected, missing in [
-            ({"code": "model_permission_blocked_project", "type": "secret-type"},
-             "Fehlercode: model_permission_blocked_project", "Fehlertyp:"),
-            ({"code": "secret-code", "type": "permissions_error"},
-             "Fehlertyp: permissions_error", "Fehlercode:"),
-        ]:
-            with self.subTest(fields=fields):
-                body = io.BytesIO(json.dumps({"error": fields}).encode())
-                failure = error.HTTPError(API_URL, 403, "Forbidden", None, body)
-                with patch("repo_assistant.generation.request.urlopen", side_effect=failure):
-                    with self.assertRaises(GenerationError) as raised:
-                        GroqClient("dummy-key", "configured-model").complete([])
+                        generate_answer(question, hits, GeminiClient("dummy-key", "gemini-3.5-flash-lite"), SOURCE_URL)
+                self.assertEqual(len(calls), 1)
+                self.assertIn(f"HTTP {status}", str(raised.exception))
                 self.assertIn(expected, str(raised.exception))
-                self.assertNotIn(missing, str(raised.exception))
                 self.assertNotIn("secret", str(raised.exception))
+                self.assertNotIn("dummy-key", str(raised.exception))
 
-    def test_terminal_http_error_keeps_passages_and_hides_secrets(self) -> None:
-        for code in ["model_permission_blocked_org", "model_permission_blocked_project", None]:
-            with self.subTest(code=code):
-                fields = {"message": "secret-provider-message"}
-                if code:
-                    fields.update(code=code, type="permissions_error")
-                body = io.BytesIO(json.dumps({"error": fields}).encode())
-                failure = error.HTTPError(API_URL, 403, "secret-reason", None, body)
-                output, errors = io.StringIO(), io.StringIO()
-                with patch("repo_assistant.generation.request.urlopen", side_effect=failure) as transport, \
-                     patch.object(cli.GroqClient, "from_environment", return_value=GroqClient("dummy-key", "configured-model")), \
+    def test_network_and_sdk_failures_hide_sensitive_details(self) -> None:
+        question, hits = self.case_hits("Q01")
+        cases = [(httpx2.ReadTimeout("secret-url dummy-key"), "30 Sekunden"),
+                 (httpx2.ConnectError("secret-url dummy-key"), "Netzwerkfehler"),
+                 (RuntimeError("secret-sdk dummy-key"), "fehlgeschlagen")]
+        for failure, expected in cases:
+            with self.subTest(expected=expected):
+                def handler(request):
+                    raise failure
+                with self.sdk_transport(handler) as (calls, _):
+                    with self.assertRaises(GenerationError) as raised:
+                        generate_answer(question, hits, GeminiClient("dummy-key", "gemini-3.5-flash-lite"), SOURCE_URL)
+                self.assertEqual(len(calls), 1)
+                self.assertIn(expected, str(raised.exception))
+                self.assertNotIn("secret", str(raised.exception))
+                self.assertNotIn("dummy-key", str(raised.exception))
+
+    def test_blocked_truncated_and_continued_answers_are_rejected(self) -> None:
+        question, hits = self.case_hits("Q01")
+        continuation = self.sdk_response(finish="CONTINUATION")
+        continuation["candidates"][0]["continuationToken"] = "dG9rZW4="
+        cases = [(self.sdk_response(finish="MAX_TOKENS"), "Längenlimit"),
+                 (self.sdk_response(finish="SAFETY"), "blockiert"),
+                 (continuation, "vollständige Antwort"),
+                 ({"promptFeedback": {"blockReason": "SAFETY"}}, "blockiert"),
+                 ({"candidates": []}, "keine eindeutige Textantwort"),
+                 (self.sdk_response(text=""), "leer")]
+        for response, expected in cases:
+            with self.subTest(expected=expected):
+                with self.sdk_transport(lambda request: httpx2.Response(200, json=response)) as (calls, _):
+                    with self.assertRaisesRegex(GenerationError, expected):
+                        generate_answer(question, hits, GeminiClient("dummy-key", "gemini-3.5-flash-lite"), SOURCE_URL)
+                self.assertEqual(len(calls), 1)
+
+    def test_invalid_json_and_unknown_sources_still_fail_with_sdk(self) -> None:
+        question, hits = self.case_hits("Q01")
+        cases = [("not JSON secret-response", "JSON-Format"), ("[]", "erwartete Format"),
+                 (json.dumps({"answerable": "yes", "answer": "wrong", "sources": []}), "erwartete Format"),
+                 (json.dumps({"answerable": True, "answer": "secret-response [S9]", "sources": ["S9"]}), "Quellenkennungen"),
+                 ("x" * (MAX_RESPONSE_BYTES + 1), "unerwartet groß")]
+        for text, expected in cases:
+            with self.subTest(expected=expected):
+                with self.sdk_transport(lambda request: httpx2.Response(200, json=self.sdk_response(text=text))):
+                    with self.assertRaisesRegex(GenerationError, expected) as raised:
+                        generate_answer(question, hits, GeminiClient("dummy-key", "gemini-3.5-flash-lite"), SOURCE_URL)
+                self.assertNotIn("secret-response", str(raised.exception))
+
+    def test_environment_requires_only_gemini_key_and_model(self) -> None:
+        for values, expected in [({}, "GEMINI_API_KEY"), ({"GEMINI_API_KEY": "dummy"}, "GEMINI_MODEL")]:
+            with self.subTest(values=values), patch.dict(os.environ, values, clear=True):
+                with self.assertRaisesRegex(GenerationError, expected):
+                    GeminiClient.from_environment()
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "dummy", "GEMINI_MODEL": "gemini-3.5-flash-lite"}, clear=True):
+            self.assertIsInstance(GeminiClient.from_environment(), GeminiClient)
+
+    def test_terminal_sdk_error_keeps_passages_and_hides_secrets(self) -> None:
+        for status in [403, 429]:
+            with self.subTest(status=status):
+                output, err = io.StringIO(), io.StringIO()
+                body = {"error": {"code": status, "message": "secret-message dummy-key"}}
+                with self.sdk_transport(lambda request: httpx2.Response(status, json=body)) as (calls, _), \
+                     patch.object(cli.GeminiClient, "from_environment", return_value=GeminiClient("dummy-key", "gemini-3.5-flash-lite")), \
                      patch.object(sys, "argv", ["repo_assistant.cli", "--answer", "How do I install Requests with pip?"]), \
-                     redirect_stdout(output), redirect_stderr(errors):
+                     redirect_stdout(output), redirect_stderr(err):
                     self.assertEqual(cli.main(), 1)
-                transport.assert_called_once()
-                self.assertIn("HTTP 403", errors.getvalue())
-                if code:
-                    self.assertIn(code, errors.getvalue())
+                self.assertEqual(len(calls), 1)
+                self.assertIn(f"HTTP {status}", err.getvalue())
                 self.assertIn("Gefundene Textstellen", output.getvalue())
                 self.assertIn(":L30-L39", output.getvalue())
                 self.assertIn("python -m pip install requests", output.getvalue())
-                for secret in ["secret-provider-message", "secret-reason", "dummy-key", "Authorization"]:
-                    self.assertNotIn(secret, output.getvalue() + errors.getvalue())
+                for secret in ["secret-message", "dummy-key", "Authorization"]:
+                    self.assertNotIn(secret, output.getvalue() + err.getvalue())
 
-    def test_environment_requires_key_model_and_free_tier_confirmation(self) -> None:
-        for values, expected in [
-            ({}, "GROQ_API_KEY"),
-            ({"GROQ_API_KEY": "dummy"}, "GROQ_MODEL"),
-            ({"GROQ_API_KEY": "dummy", "GROQ_MODEL": "openai/gpt-oss-20b"}, "kein Nachweis des Zugangs"),
-        ]:
-            with self.subTest(values=values), patch.dict(os.environ, values, clear=True):
-                with self.assertRaisesRegex(GenerationError, expected):
-                    GroqClient.from_environment()
-
-    def test_terminal_uses_simulated_client(self) -> None:
-        client = FakeClient({"answerable": True, "answer": "`pip install requests` [S1].", "sources": ["S1"]})
+    def test_terminal_live_test_uses_gemini_once_offline(self) -> None:
         output = io.StringIO()
-        with patch.object(sys, "argv", ["repo_assistant.cli", "--answer", "How do I install Requests with pip?"]), \
-             patch.object(cli.GroqClient, "from_environment", return_value=client), \
+        with self.sdk_transport(lambda request: httpx2.Response(200, json=self.sdk_response())) as (calls, _), \
+             patch.object(cli.GeminiClient, "from_environment", return_value=GeminiClient("dummy-key", "gemini-3.5-flash-lite")), \
+             patch.object(sys, "argv", ["repo_assistant.cli", "--live-test"]), \
              redirect_stdout(output), redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(), 0)
+        self.assertEqual(len(calls), 1)
         self.assertIn("#L30-L39", output.getvalue())
-        self.assertEqual(len(client.calls), 1)
+        self.assertIn("Live-Test: Antwort empfangen", output.getvalue())
 
     def test_terminal_no_hits_skips_client_and_invalid_sources_show_passages(self) -> None:
         client = FakeClient({"answerable": True, "answer": "Erfunden [S9].", "sources": ["S9"]})
         output = io.StringIO()
         with patch.object(sys, "argv", ["repo_assistant.cli", "--answer", "Kann die Bibliothek Verbindungen wiederverwenden?"]), \
-             patch.object(cli.GroqClient, "from_environment", return_value=client), \
+             patch.object(cli.GeminiClient, "from_environment", return_value=client) as factory, \
              redirect_stdout(output):
             self.assertEqual(cli.main(), 0)
         self.assertIn("kein API-Aufruf", output.getvalue())
         self.assertEqual(client.calls, [])
-
-        output, errors = io.StringIO(), io.StringIO()
+        factory.assert_not_called()
+        output, err = io.StringIO(), io.StringIO()
         with patch.object(sys, "argv", ["repo_assistant.cli", "--answer", "Welche Lizenz hat Requests?"]), \
-             patch.object(cli.GroqClient, "from_environment", return_value=client), \
-             redirect_stdout(output), redirect_stderr(errors):
+             patch.object(cli.GeminiClient, "from_environment", return_value=client), \
+             redirect_stdout(output), redirect_stderr(err):
             self.assertEqual(cli.main(), 1)
-        self.assertIn("Quellenkennungen", errors.getvalue())
+        self.assertIn("Quellenkennungen", err.getvalue())
         self.assertIn("Gefundene Textstellen", output.getvalue())
         self.assertNotIn("Erfunden", output.getvalue())
 

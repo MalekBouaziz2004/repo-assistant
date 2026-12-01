@@ -1,31 +1,29 @@
-"""Grounded answers from selected passages through one Groq request."""
+"""Grounded answers from selected passages through one Gemini SDK request."""
 
 from dataclasses import dataclass
 import json
 import os
 import re
-import socket
 from typing import Protocol
-from urllib import error, request
 
 from .retrieval import Hit
 
 
-API_URL = "https://api.groq.com/openai/v1/chat/completions"
 MAX_CONTEXT_CHARS = 12_000
 MAX_QUESTION_CHARS = 1_000
 MAX_COMPLETION_TOKENS = 500
 TIMEOUT_SECONDS = 30
 MAX_RESPONSE_BYTES = 262_144
-MAX_ERROR_BYTES = 8_192
-SAFE_ERROR_CODES = {
-    "model_permission_blocked_org": "Die Organisation sperrt dieses Modell.",
-    "model_permission_blocked_project": "Das Projekt sperrt dieses Modell.",
-    "model_not_found": "",
-    "model_decommissioned": "",
-    "model_terms_required": "",
+ANSWER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "answerable": {"type": "boolean"},
+        "answer": {"type": "string"},
+        "sources": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["answerable", "answer", "sources"],
+    "additionalProperties": False,
 }
-SAFE_ERROR_TYPES = frozenset({"permissions_error", "invalid_request_error"})
 SOURCE_ID = re.compile(r"\bS\d+\b")
 
 SYSTEM_INSTRUCTION = (
@@ -42,34 +40,7 @@ SYSTEM_INSTRUCTION = (
 
 
 class GenerationError(Exception):
-    """A user-facing failure with only explicitly allowed provider identifiers."""
-
-
-def safe_http_diagnostic(failure: error.HTTPError) -> str:
-    """Read a bounded JSON body; never echo arbitrary provider values or messages."""
-    status = failure.code
-    details = [f"HTTP {status}"] if type(status) is int and 100 <= status <= 599 else []
-    try:
-        with failure:
-            raw = failure.read(MAX_ERROR_BYTES + 1)
-        if len(raw) > MAX_ERROR_BYTES:
-            return "; ".join(details)
-        payload = json.loads(raw.decode("utf-8"))
-        provider_error = payload.get("error") if isinstance(payload, dict) else None
-        if not isinstance(provider_error, dict):
-            return "; ".join(details)
-        code = provider_error.get("code")
-        kind = provider_error.get("type")
-        # A syntax check alone could still expose a secret placed in these fields.
-        if isinstance(code, str) and code in SAFE_ERROR_CODES:
-            details.append(f"Fehlercode: {code}")
-            if status == 403 and SAFE_ERROR_CODES[code]:
-                details.append(SAFE_ERROR_CODES[code])
-        if isinstance(kind, str) and kind in SAFE_ERROR_TYPES:
-            details.append(f"Fehlertyp: {kind}")
-    except (OSError, UnicodeError, ValueError, TypeError, RecursionError):
-        pass  # Diagnosis must not replace the original safe HTTP failure message.
-    return "; ".join(details)
+    """A safe failure message without raw SDK exceptions or provider responses."""
 
 
 class CompletionClient(Protocol):
@@ -160,83 +131,102 @@ def generate_answer(question: str, hits: list[Hit], client: CompletionClient,
     return parse_answer(client.complete(messages), passages)
 
 
-class GroqClient:
-    """Minimal HTTP client; urllib performs no automatic retry of this request."""
+class GeminiClient:
+    """Gemini Developer API only; one generation without retries or continuation."""
 
-    def __init__(self, api_key: str, model: str, transport=None):
+    def __init__(self, api_key: str, model: str):
         self._api_key = api_key
         self._model = model
-        self._transport = transport or request.urlopen
 
     @classmethod
-    def from_environment(cls) -> "GroqClient":
-        api_key = os.environ.get("GROQ_API_KEY", "").strip()
-        model = os.environ.get("GROQ_MODEL", "").strip()
+    def from_environment(cls) -> "GeminiClient":
+        api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        model = os.environ.get("GEMINI_MODEL", "").strip()
         if not api_key:
-            raise GenerationError("GROQ_API_KEY fehlt. Setze den Schlüssel als Umgebungsvariable.")
+            raise GenerationError("GEMINI_API_KEY fehlt. Setze den Schlüssel als Umgebungsvariable.")
         if not model:
-            raise GenerationError("GROQ_MODEL fehlt. Wähle ein Modell, dessen Free-Zugang für dieses Groq-Projekt geprüft wurde.")
-        if os.environ.get("GROQ_FREE_TIER_CONFIRMED") != "1":
-            raise GenerationError(
-                "Prüfe zuerst Free-Tarif und Modellberechtigung für das ausgewählte Groq-Projekt. "
-                "GROQ_FREE_TIER_CONFIRMED=1 ist nur deine lokale Bestätigung und kein Nachweis des Zugangs."
-            )
+            raise GenerationError("GEMINI_MODEL fehlt. Setze das dokumentierte Modell mit kostenlosen Free-Tier-Tokens.")
         return cls(api_key, model)
 
     def complete(self, messages: list[dict[str, str]]) -> str:
-        payload = {
-            "model": self._model,
-            "messages": messages,
-            "response_format": {"type": "json_object"},
-            "max_completion_tokens": MAX_COMPLETION_TOKENS,
-            "temperature": 0.1,
-            "stream": False,
-        }
-        if self._model.startswith("openai/gpt-oss-"):
-            payload["reasoning_effort"] = "low"
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        call = request.Request(API_URL, data=body, method="POST", headers={
-            "Authorization": f"Bearer {self._api_key}",
-            "Content-Type": "application/json",
-        })
+        # Local document commands do not need to import or initialize the SDK.
         try:
-            with self._transport(call, timeout=TIMEOUT_SECONDS) as response:
-                raw = response.read(MAX_RESPONSE_BYTES + 1)
-        except error.HTTPError as exc:
-            messages_by_status = {
-                400: "Groq hat Modell oder Anfrage abgelehnt. Prüfe GROQ_MODEL und den Modellzugang.",
-                401: "Groq hat den API-Schlüssel abgelehnt. Prüfe GROQ_API_KEY.",
-                402: "Groq meldet ein Abrechnungsproblem. Der Aufruf wird beendet; aktiviere keinen kostenpflichtigen Tarif.",
-                403: (
-                    "Groq hat den Modellaufruf mit HTTP 403 wegen fehlender Berechtigung abgewiesen. "
-                    "Prüfe Free-Tarif und Modellfreigabe in der ausgewählten Organisation und im Projekt "
-                    "(Console: Settings → Organization → Limits sowie Settings → Projects → Limits). "
-                    "GROQ_FREE_TIER_CONFIRMED=1 beweist den Zugang nicht. Es erfolgt kein Modellwechsel."
+            from google import genai
+            from google.genai import errors, types
+            import httpx2
+        except ImportError:
+            raise GenerationError("Das Gemini-SDK fehlt. Installiere das Projekt mit python -m pip install -e .") from None
+        try:
+            with genai.Client(
+                api_key=self._api_key,
+                enterprise=False,
+                http_options=types.HttpOptions(
+                    base_url="https://generativelanguage.googleapis.com",
+                    api_version="v1",
+                    timeout=TIMEOUT_SECONDS * 1000,  # SDK uses milliseconds.
+                    retry_options=types.HttpRetryOptions(attempts=1),
                 ),
-                404: "Groq kennt das gewählte Modell nicht. Prüfe GROQ_MODEL.",
-                429: "Groq meldet ein Rate-Limit oder ausgeschöpftes Free-Kontingent. Versuche es später erneut.",
+            ) as sdk:
+                response = sdk.models.generate_content(
+                    model=self._model,
+                    contents=messages[1]["content"],
+                    config=types.GenerateContentConfig(
+                        system_instruction=messages[0]["content"],
+                        candidate_count=1,
+                        max_output_tokens=MAX_COMPLETION_TOKENS,
+                        response_mime_type="application/json",
+                        response_json_schema=ANSWER_SCHEMA,
+                        thinking_config=types.ThinkingConfig(
+                            thinking_level=types.ThinkingLevel.MINIMAL, include_thoughts=False,
+                        ),
+                        tools=[],
+                        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+                        automatic_continuation=False,
+                    ),
+                )
+        except errors.APIError as exc:
+            messages_by_status = {
+                400: "Gemini hat die Anfrage abgelehnt. Prüfe GEMINI_MODEL, Schlüssel und Projektvoraussetzungen; aktiviere keine Abrechnung.",
+                401: "Gemini hat den API-Schlüssel abgelehnt. Prüfe GEMINI_API_KEY.",
+                402: "Gemini meldet ein Abrechnungsproblem. Stoppe den Live-Test; aktiviere keinen bezahlten Tarif.",
+                403: "Gemini verweigert den Zugriff. Prüfe API-Schlüssel-Beschränkungen, Projektberechtigung und Free Tier in Google AI Studio.",
+                404: "Gemini findet das gewählte Modell nicht. Prüfe GEMINI_MODEL und die Verfügbarkeit für dein Projekt.",
+                429: "Gemini meldet ein Rate-Limit oder ausgeschöpftes Kontingent. Warte auf die Freigabe des Free-Kontingents; kein automatischer Neuversuch.",
+                500: "Gemini meldet einen internen Fehler. Der Aufruf wird nicht automatisch wiederholt.",
+                503: "Gemini ist derzeit überlastet oder nicht verfügbar. Der Aufruf wird nicht automatisch wiederholt.",
+                504: "Gemini meldet eine Zeitüberschreitung. Der Aufruf wird nicht automatisch wiederholt.",
             }
-            message = messages_by_status.get(exc.code, "Groq ist derzeit nicht erreichbar oder hat die Anfrage abgelehnt.")
-            diagnostic = safe_http_diagnostic(exc)
-            if diagnostic:
-                message = f"{message} Diagnose: {diagnostic}"
+            status = exc.code
+            message = "Gemini hat die Anfrage abgelehnt oder ist derzeit nicht erreichbar."
+            if type(status) is int and 100 <= status <= 599:
+                message = f"HTTP {status}: {messages_by_status.get(status, message)}"
             raise GenerationError(message) from None
-        except (TimeoutError, socket.timeout):
-            raise GenerationError("Groq hat nicht innerhalb von 30 Sekunden geantwortet.") from None
-        except error.URLError as exc:
-            if isinstance(exc.reason, (TimeoutError, socket.timeout)):
-                raise GenerationError("Groq hat nicht innerhalb von 30 Sekunden geantwortet.") from None
-            raise GenerationError("Netzwerkfehler beim Groq-Aufruf. Prüfe die Verbindung.") from None
-        if len(raw) > MAX_RESPONSE_BYTES:
-            raise GenerationError("Die Groq-Antwort ist unerwartet groß.")
+        except (httpx2.TimeoutException, TimeoutError):
+            raise GenerationError("Gemini hat das Zeitlimit von 30 Sekunden überschritten.") from None
+        except (httpx2.TransportError, OSError):
+            raise GenerationError("Netzwerkfehler beim Gemini-Aufruf. Prüfe die Verbindung.") from None
+        except Exception:
+            # SDK validation errors can contain keys or raw payloads: never print them.
+            raise GenerationError("Der Gemini-Aufruf ist fehlgeschlagen. Prüfe Installation und Modellkonfiguration.") from None
+
         try:
-            completion = json.loads(raw.decode("utf-8"))
-            choice = completion["choices"][0]
-            if choice.get("finish_reason") == "length":
-                raise GenerationError("Groq hat die Antwort am Längenlimit abgeschnitten.")
-            content = choice["message"]["content"]
-            if not isinstance(content, str) or not content.strip():
-                raise ValueError("empty content")
+            if response.prompt_feedback and response.prompt_feedback.block_reason:
+                raise GenerationError("Gemini hat die Antwort blockiert. Die gefundenen Textstellen bleiben verfügbar.")
+            if not response.candidates or len(response.candidates) != 1:
+                raise GenerationError("Gemini lieferte keine eindeutige Textantwort.")
+            candidate = response.candidates[0]
+            if candidate.finish_reason == types.FinishReason.MAX_TOKENS:
+                raise GenerationError("Gemini hat die Antwort am Längenlimit abgeschnitten.")
+            if candidate.finish_reason != types.FinishReason.STOP:
+                raise GenerationError("Gemini hat keine vollständige Antwort geliefert oder die Ausgabe blockiert.")
+            parts = candidate.content.parts if candidate.content else None
+            if not parts or any(part.text is None for part in parts if not part.thought):
+                raise GenerationError("Gemini lieferte eine ungültige Textantwort.")
+            content = "".join(part.text for part in parts if not part.thought)
+            if not content.strip() or len(content.encode("utf-8")) > MAX_RESPONSE_BYTES:
+                raise GenerationError("Die Gemini-Textantwort ist leer oder unerwartet groß.")
             return content
-        except (UnicodeError, ValueError, KeyError, IndexError, TypeError) as exc:
-            raise GenerationError("Groq lieferte eine unlesbare Antwort.") from None
+        except GenerationError:
+            raise
+        except Exception:
+            raise GenerationError("Gemini lieferte eine unlesbare Antwort.") from None

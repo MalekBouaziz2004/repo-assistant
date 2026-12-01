@@ -7,7 +7,7 @@ name = "repo-assistant"
 version = "0.1.0"
 description = "Find and answer questions from Markdown documentation with source references"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["google-genai==3.6.1"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

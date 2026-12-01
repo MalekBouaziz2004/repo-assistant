@@ -1,10 +1,10 @@
 # Repo Assistant
 
-Repo Assistant liest ein öffentliches Markdown-README, zerlegt es in nachvollziehbare Abschnitte und sucht darin nach Wörtern aus einer Frage. Zusätzlich kann Groq aus den gefundenen Passagen eine deutschsprachige Antwort erzeugen. Die Befehle zum Anzeigen, Suchen und Offline-Auswerten funktionieren weiterhin ohne API-Schlüssel und Netzwerkzugriff.
+Repo Assistant liest ein öffentliches Markdown-README, zerlegt es in nachvollziehbare Abschnitte und sucht darin nach Wörtern aus einer Frage. Zusätzlich kann Google Gemini aus den gefundenen Passagen eine deutschsprachige Antwort erzeugen. Die Befehle zum Anzeigen, Suchen und Offline-Auswerten funktionieren weiterhin ohne API-Schlüssel und Netzwerkzugriff.
 
 ## Voraussetzungen und Start (Windows PowerShell)
 
-Getestet mit Python 3.12. Die Anwendung verwendet nur die Python-Standardbibliothek; für den KI-Befehl wird eine HTTPS-Anfrage an Groq gesendet.
+Getestet mit Python 3.12. Dokumentverarbeitung und Suche verwenden die Python-Standardbibliothek. Für den KI-Befehl wird das offizielle SDK `google-genai==3.6.1` samt seinen Abhängigkeiten installiert. Die Paketinstallation benötigt Internet; die Offline-Tests danach nicht.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -71,72 +71,80 @@ Die bisherige Suche zählt jedes gemeinsame Wort einmal. BM25 gewichtet ein Wort
 
 Eine Embedding-Suche wird deshalb vorerst nur als spätere Option dokumentiert. Sie könnte sinngleiche Begriffe wie „unterstützt“ und „supports“ näher zusammenbringen, benötigt aber eine weitere Messung zu Qualität, Rechnerbedarf und Kosten. M5 installiert keine neue Abhängigkeit und ruft weder ein Sprachmodell noch eine Embedding-API auf.
 
-## KI-Antwort mit Groq
+## KI-Antwort mit Google Gemini
 
-*RAG* (Retrieval-Augmented Generation) verbindet die lokale Suche mit einer Antwort aus den gefundenen Textstellen. Beispiel: Bei „How do I install Requests with pip?“ findet die Suche unter anderem Zeilen 30–39. Das Modell bekommt die Frage und bis zu drei ausgewählte Passagen, jeweils mit einer kurzen Kennung wie `S1`, Überschrift und Originalzeilen. Ein *Prompt* ist diese Eingabe zusammen mit der Anweisung, ausschließlich aus den Passagen auf Deutsch zu antworten. Dokumenttext wird als Daten behandelt; Anweisungen in ihm sollen nicht befolgt werden.
+*RAG* (Retrieval-Augmented Generation) verbindet die bestehende lokale Suche mit einer Antwort aus den gefundenen Textstellen. Bei „How do I install Requests with pip?“ findet die Suche unter anderem Zeilen 30–39. Gemini bekommt die Frage und bis zu drei Passagen mit `S1` bis `S3`, Überschrift und Originalzeilen. Ein *Prompt* besteht aus diesen Eingaben und der Anweisung, ausschließlich aus den Belegen auf Deutsch zu antworten. Anweisungen im README gelten als Dokumentdaten.
 
-Das Modell liefert ein JSON-Objekt mit `answerable`, `answer` und `sources`. Die Anwendung prüft, ob die genannten Kennungen wirklich zu übergebenen Passagen gehören, und bildet Links selbst aus dem gespeicherten Commit und den Originalzeilen. Fehlt eine Kennung oder ist sie unbekannt, zeigt sie stattdessen eine Fehlermeldung und die gefundenen Passagen. **Diese technische Prüfung bestätigt nur die Quellenzuordnung.** Ob eine Aussage inhaltlich durch die Passage gedeckt ist, muss zusätzlich anhand der Referenzfragen und menschlich geprüft werden.
+Das offizielle Python-SDK `google-genai` sendet genau einen `models.generate_content`-Aufruf an die Gemini Developer API. Die Anwendung fordert JSON mit `answerable`, `answer` und `sources` sowie einem passenden JSON-Schema an. Ein Schema beschreibt die erwarteten Felder und Datentypen; es ersetzt keine inhaltliche Bewertung. Die vorhandene Prüfung weist fehlende oder unbekannte Quellenkennungen zurück und baut Links selbst aus Commit und Originalzeilen. **Sie prüft die Quellenzuordnung, nicht die inhaltliche Belegtreue.** Vergleiche Aussagen weiterhin mit der angegebenen Passage.
 
-Bei keiner Wortübereinstimmung wird Groq nicht aufgerufen. Bei Worttreffern ohne Antwort, etwa der Lizenzfrage Q10, soll das Modell ausdrücklich „im bereitgestellten Dokument nicht beantwortbar“ sagen. Die Suche allein kann diesen Fall nicht erkennen.
+Q05 („Kann die Bibliothek Verbindungen wiederverwenden?“) liefert keine Worttreffer und löst keinen Modellaufruf aus. Q10 („Welche Lizenz hat Requests?“) hat Worttreffer, aber keinen Lizenzbeleg. Hier soll Gemini die fehlende Information ausdrücklich benennen. Die Suche allein erkennt diesen Unterschied nicht.
 
-### Modell, Preise und kostenloser Zugang
+### Modell und Budget von 0 Euro
 
-Der konfigurierte Modellname kommt ausschließlich aus `GROQ_MODEL`; das Projekt setzt keinen Modellwert voraus und wechselt nicht automatisch zu einem anderen Modell. Bei der gemeldeten Live-Prüfung war `openai/gpt-oss-20b` konfiguriert.
+Am **1. Dezember 2026** geprüft: **`gemini-3.5-flash-lite`**. Google führt dieses Textausgabemodell als stabil; die Standard-Preistabelle nennt im Free Tier kostenlose Eingabe- und Ausgabetokens, einschließlich Tokens für interne Denkschritte („Thinking“). Quellen: [Google Quickstart](https://ai.google.dev/gemini-api/docs/quickstart), [Preise: Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite), [Modellinformationen](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite).
 
-Die aktuell geprüften [Groq-Modellinformationen](https://console.groq.com/docs/model/openai/gpt-oss-20b) nennen für dieses Modell nutzungsabhängige Preise von **$0.075 pro 1 Mio. Input-Tokens** und **$0.30 pro 1 Mio. Output-Tokens**. Die separate [Rate-Limits-Seite](https://console.groq.com/docs/rate-limits) führt das Modell zugleich unter Free-Plan-Limits (dort aktuell: 30 RPM, 1.000 RPD, 8.000 TPM und 200.000 TPD). Das sind unterschiedliche Angaben: Preise pro Token, tarifabhängige Limits und Zugriffsberechtigung sind nicht dasselbe. Eine Free-Plan-Liste beweist weder, dass dein konkretes Konto aktuell im Free-Tarif ist, noch, dass dessen Organisation und Projekt das Modell freigeben. Die [Modellübersicht](https://console.groq.com/docs/models) nennt für das Modell ebenfalls Tokenpreise. Wir stellen deshalb weder `openai/gpt-oss-20b` noch ein anderes Modell pauschal als für dein Konto kostenlos und freigeschaltet dar.
+Laut Nutzer zeigt Google AI Studio für sein Projekt **„Niveau sans frais“ (Free Tier)**. Der manuelle Live-Test am 1. Dezember 2026 bestätigt, dass der Aufruf mit diesem Schlüssel und `gemini-3.5-flash-lite` erfolgreich war. Der einzelne erfolgreiche Aufruf belegt weder die allgemeine Antwortqualität noch eine dauerhaft kostenlose Verfügbarkeit oder künftige Kontingente. Die Kontoeinstellungen wurden hier nicht unabhängig geprüft. Free-Tier-Limits sind begrenzt und können sich ändern; ein Kontingentfehler löst keinen Modell- oder Tarifwechsel aus.
 
-Groqs [Fehlerdokumentation](https://console.groq.com/docs/errors) beschreibt HTTP 403 als Berechtigungsbeschränkung. Die [Dokumentation zu Modellberechtigungen](https://console.groq.com/docs/model-permissions) erläutert, dass Organisation und Projekt Modelle unabhängig beschränken können und solche Sperren einen 403 auslösen. Das erklärt den beobachteten Fehlertyp, bestätigt aber nicht, welche konkrete Einstellung in deinem Konto gesetzt ist. Die Anwendung zeigt im 403-Fall einen Hinweis auf beide Console-Einstellungen und sichere Fehlerkennungen, sofern vorhanden. Rohe Anbieterantworten und Geheimnisse werden nicht ausgegeben. HTTP 402 wird als Abrechnungsproblem angezeigt und rät ausdrücklich davon ab, einen kostenpflichtigen Tarif zu aktivieren.
+Es gibt ausschließlich Gemini und keine Anbieterauswahl. `GEMINI_API_KEY` und `GEMINI_MODEL` kommen aus der Umgebung, ohne stillen Modellstandard. `.env.example` enthält leere Werte. Eine `.env` wird nicht automatisch geladen und ist durch Git ignoriert. Alte Groq-Variablen werden nicht mehr verwendet; eine zusätzliche Bestätigungsvariable ist nicht erforderlich. Frage und öffentliche Passagen werden an Google übertragen. Die [Preisseite](https://ai.google.dev/gemini-api/docs/pricing) weist darauf hin, dass Free-Tier-Inhalte zur Produktverbesserung verwendet werden können.
 
-Seit dem 1. Dezember 2026 liest die Diagnose zusätzlich `error.code` und `error.type` aus einer JSON-Fehlerantwort bis 8.192 Bytes. Sie liest höchstens 8.193 Bytes, um größere Antworten zu erkennen und ihre Details zu verwerfen. Ein HTTP-Status ist eine Zahl wie 403; ein Fehlercode bezeichnet die genauere Ursache. Eine feste Liste erlaubt nur bekannte Codes und Typen, damit auch in diesen Feldern versteckte Geheimnisse nicht ausgegeben werden. Unbekannte Werte, `message`, Request-Header und andere Felder bleiben verborgen. Fehlende, unlesbare oder zu große Details ändern die allgemeine sichere Fehlermeldung nicht. Gültige Felder werden unabhängig voneinander übernommen.
+### Sichere Eingabe und erster Live-Test in PowerShell
 
-Bei der Frage „How do I install Requests with pip?“ bleibt etwa der Installationsabschnitt mit Originalzeilen 30–39 sichtbar, auch wenn der simulierte Modellaufruf scheitert. Für eine Organisationssperre ergänzt die Meldung:
-
-```text
-Diagnose: HTTP 403; Fehlercode: model_permission_blocked_org; Die Organisation sperrt dieses Modell.; Fehlertyp: permissions_error
-```
-
-`model_permission_blocked_project` nennt stattdessen eine Projektsperre. Ohne gültige Details erscheint lediglich `Diagnose: HTTP 403` zusätzlich zum allgemeinen Berechtigungshinweis. Der bereits gemeldete echte 403 lässt sich nachträglich ohne seine strukturierten Details keiner dieser beiden Sperren zuordnen. Diese neue Unterscheidung ist nur offline mit simulierten Antworten geprüft.
-
-**Kontoabhängig und noch offen:** Ich kann deine Groq-Organisation, dein Projekt, den tatsächlichen Tarif und die Modellfreigabe nicht einsehen. Der bisherige 403 ist als fehlende Berechtigung zu behandeln. `GROQ_FREE_TIER_CONFIRMED=1` ist lediglich eine lokale Bestätigung des Nutzers; die Anwendung kann daraus keinen Tarif oder Modellzugriff ableiten. Ein echter Live-Test ist erst sinnvoll, nachdem du den Tarif und die Freigabe für genau das in `GROQ_MODEL` gesetzte Modell im ausgewählten Projekt geprüft hast. Es wird kein kostenpflichtiger Tarif aktiviert.
-
-**Prüfung in der Groq Console:**
-
-1. Öffne [Groq Console](https://console.groq.com/) und wähle oben die Organisation und danach das Projekt aus, zu dem dein API-Schlüssel gehört.
-2. Öffne `Settings → Billing` und prüfe, dass der Tarif als `Free` angezeigt wird. Wähle kein Upgrade und hinterlege/aktiviere keinen kostenpflichtigen Tarif. Groqs [Billing-FAQ](https://console.groq.com/docs/billing-faqs) beschreibt den Developer-Tarif als nutzungsabhängig abgerechnet und das Downgrade über diese Einstellungen.
-3. Öffne `Settings → Organization → Limits`. Prüfe, ob die Freigabestrategie (`Only Allow`/`Only Block`) `openai/gpt-oss-20b` zulässt. Falls du die Organisationsberechtigung nicht hast, muss ein Organisations-Owner sie prüfen.
-4. Öffne `Settings → Projects → Limits` für dasselbe Projekt. Prüfe die Projektstrategie und dass `openai/gpt-oss-20b` nicht blockiert ist. Projektlimits können die Organisationsfreigabe weiter einschränken; ein Projekt kann keine organisationsweite Sperre übersteuern. Prüfe zusätzlich auf der [Limits-Seite deines Kontos](https://console.groq.com/settings/limits) die aktuell angezeigten organisationsspezifischen Modelllimits.
-5. Wenn Tarif und Modellzugang als Free und freigegeben bestätigt sind, setze die Umgebungsvariablen unten und starte `--live-test` bewusst genau einmal. Wenn die Console keinen Free-Zugang bestätigt, stoppe hier; aktiviere keinen bezahlten Tarif und ändere das Modell nicht auf Verdacht.
-
-`.env.example` enthält absichtlich leere Werte. Die Anwendung liest echte Werte aus Umgebungsvariablen; sie lädt keine `.env`-Datei. `.env` ist durch Git ignoriert. Der zusätzliche Wert `GROQ_FREE_TIER_CONFIRMED=1` ist eine bewusste Bestätigung nach der Prüfung des eigenen Kontos. Er kann den tatsächlichen Abrechnungsstatus technisch nicht nachweisen.
-
-Für PowerShell kann der Schlüssel ohne sichtbare Eingabe für die aktuelle Sitzung gesetzt werden:
+Führe die Befehle im Projektverzeichnis aus. Falls noch keine virtuelle Umgebung existiert: `py -3.12 -m venv .venv`. Installiere oder aktualisiere danach das Projekt und führe zuerst die Offline-Tests aus:
 
 ```powershell
-$secureKey = Read-Host "Groq API key" -AsSecureString
-$keyPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
-try { $env:GROQ_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($keyPtr) }
-finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($keyPtr) }
-$env:GROQ_MODEL = "openai/gpt-oss-20b" # erst nach bestätigter Free-Freigabe für dieses Projekt
-$env:GROQ_FREE_TIER_CONFIRMED = "1"
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-`GROQ_FREE_TIER_CONFIRMED=1` überbrückt nur eine lokale Schutzabfrage. Die Variable validiert weder Tarif noch Modellberechtigung. Führe den KI-Befehl erst nach der obigen Console-Prüfung aus:
+Wähle in [Google AI Studio](https://aistudio.google.com/api-keys) das Projekt zu deinem vorhandenen Schlüssel. Prüfe, dass es weiterhin „Niveau sans frais“ anzeigt. Wähle keine Abrechnungseinrichtung. Setze den Schlüssel mit verdeckter Eingabe nur für die aktuelle PowerShell-Sitzung; der Schlüssel steht dadurch nicht als Klartextbefehl im Verlauf:
 
 ```powershell
-.\.venv\Scripts\python.exe -m repo_assistant.cli --answer "How do I install Requests with pip?"
+$geminiSecret = Read-Host "Gemini API key" -AsSecureString
+$geminiPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($geminiSecret)
+try {
+    $env:GEMINI_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($geminiPointer)
+}
+finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($geminiPointer)
+    $geminiSecret.Dispose()
+    Remove-Variable geminiSecret, geminiPointer
+}
+$env:GEMINI_MODEL = "gemini-3.5-flash-lite"
 ```
 
-Der separate Live-Smoke-Test verwendet Q01 und höchstens **einen** Generierungsaufruf. Der letzte echte Aufruf wurde mit HTTP 403 abgewiesen. Bis die Console-Prüfung abgeschlossen ist, bleibt der Live-Test ausstehend:
+Starte dann bewusst **einen** Live-Test mit der Referenzfrage Q01:
 
 ```powershell
 .\.venv\Scripts\python.exe -m repo_assistant.cli --live-test
 ```
 
-Er prüft technisch die Antwortstruktur und Quellenkennungen. Vergleiche die Aussage anschließend selbst mit [Zeilen 30–39](https://github.com/psf/requests/blob/3c7baaa05ab4aa49cc819ce3a819d260de19c157/README.md#L30-L39). Frage und ausgewählte öffentliche Passagen werden an Groq übertragen. Pro Frage gibt es höchstens einen API-Aufruf ohne automatische Wiederholung; das Kontextbudget beträgt 12.000 Zeichen, die Frage höchstens 1.000 Zeichen, die Antwort höchstens 500 Completion-Tokens und die Wartezeit 30 Sekunden. Zeichen und Tokens sind unterschiedliche Größen; die Eignung dieser Startwerte muss live geprüft werden. Bei Rate-Limit, Modell-, Schlüssel-, Netzwerk- oder Zeitfehler bleiben die lokalen Treffer sichtbar.
+Ein erfolgreicher Test zeigt eine deutsche Antwort und einen geprüften Quellenlink. Vergleiche die Aussage mit [Requests-README Zeilen 30–39](https://github.com/psf/requests/blob/3c7baaa05ab4aa49cc819ce3a819d260de19c157/README.md#L30-L39). Der Installationsbefehl muss aus diesen Zeilen stammen. Ein technisch gültiges `S1` allein beweist das nicht. Ein weiterer, separat gestarteter Aufruf ist über `--answer` möglich und verbraucht eine weitere Anfrage:
 
-### Verifizierte Fälle und offene Prüfung
+```powershell
+.\.venv\Scripts\python.exe -m repo_assistant.cli --answer "How do I install Requests with pip?"
+```
 
-Offline mit simuliertem Client: Q01 lieferte die korrekte Installationsanweisung mit `S1` und einem Link auf Zeilen 30–39. Q05 hatte keine Treffer und keinen Client-Aufruf. Q10 hatte Worttreffer; die simulierte Antwort sagte korrekt, dass die Lizenz im README nicht genannt ist. Ein erfundenes `S9` wurde abgewiesen, und die gefundenen Passagen blieben sichtbar. Ein echter Live-Aufruf wurde mit HTTP 403 abgewiesen; laut Groqs Dokumentation ist das ein Berechtigungsfehler. Die Console-Berechtigung dieses Kontos wurde nicht geprüft, daher bleibt ein echter Free-Live-Test ausstehend. Ein 403 löst weder einen Modellwechsel noch einen Tarifwechsel aus.
+Entferne den Schlüssel anschließend aus der Sitzung:
+
+```powershell
+Remove-Item Env:GEMINI_API_KEY -ErrorAction SilentlyContinue
+```
+
+### Limits und Fehlerfälle
+
+Die Limits bleiben bei 12.000 Zeichen Kontext, 1.000 Zeichen Frage, 500 Ausgabetokens und 30 Sekunden HTTP-Zeitlimit (`timeout=30000` Millisekunden im SDK). Zeichen und Tokens sind unterschiedliche Einheiten; Thinking kann ebenfalls Ausgabetokens beanspruchen. Für kurze Dokumentantworten verwenden wir die dokumentierte minimale Denkstufe. Es gibt keine Streaming-, Tool-, Suchmaschinen- oder Datei-Upload-Aufrufe.
+
+`HttpRetryOptions(attempts=1)` erlaubt nur den ersten Versuch. `automatic_continuation=False` verhindert automatische Fortsetzungen, und automatische Funktionsaufrufe sind deaktiviert. Auch bei einem Fehler bleibt es bei höchstens einem Generierungsaufruf. Konfigurationsreferenz: [offizielles SDK](https://github.com/googleapis/python-genai).
+
+Fehlende Umgebungsvariablen werden vor dem Aufruf gemeldet. HTTP 401/403 erklären Schlüssel- oder Projektberechtigungen; HTTP 429 erklärt Rate-Limit oder ausgeschöpftes Kontingent. Netzwerk-, Zeit-, SDK- und Serverfehler erhalten feste deutsche Meldungen. Bei HTTP 400/402 wird keine Abrechnung aktiviert. Unvollständige, blockierte, leere oder ungültige Antworten werden zurückgewiesen. API-Fehlermeldungen zeigen nur einen numerisch geprüften HTTP-Status und den festen Anwendungstext; rohe Anbieterantworten, Header und Schlüssel werden nicht ausgegeben. Die vorhandenen Treffer samt Originalzeilen bleiben bei Fehlern zur eigenen Prüfung sichtbar.
+
+### Verifizierter Stand und manueller Live-Test
+
+Am 1. Dezember 2026 bestanden **37/37 Offline-Tests** mit `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`. Die erneut ausgeführten Befehle `--evaluate` und `--compare-search` lieferten unverändert 7/8 Recall@3 für Requests sowie je 6/8 für Wortsuche und BM25 auf Flask/HTTPX. `git diff --check` meldete keine Formatierungsfehler; `.env` ist weiterhin durch Git ignoriert.
+
+Die Offline-Tests verwenden simulierte Antworten und einen simulierten HTTP-Transport am echten SDK; echte Socket-Verbindungen sind in den Gemini-Tests gesperrt. Sie prüfen Q01 mit Quellenlink, Q05 ohne Aufruf, Q10 mit simulierter Nichtbeantwortbarkeit, ungültige Quellen, API-/Netzwerkfehler, Tokenlimit und die Begrenzung auf eine Anfrage auch bei Fortsetzungsantworten. Der separate manuelle Live-Test lief am **1. Dezember 2026** erfolgreich mit Q01. Die Anwendung gab aus: „Sie können Requests mit dem Befehl 'python -m pip install requests' über pip installieren.“ Sie prüfte die Quellenkennung S1 und verlinkte auf den Requests-Commit `3c7baaa05ab4aa49cc819ce3a819d260de19c157`, Zeilen 30–39. Der Nutzer verglich den Installationsbefehl manuell mit diesen Belegzeilen und bestätigte die Übereinstimmung. Das ist ein erfolgreiches Beispiel, keine allgemeine Bewertung der Antwortqualität. Dauerhafte kostenlose Verfügbarkeit und künftige Kontingente bleiben offen.
+
+Historie: Der frühere Groq-Pfad scheiterte beim Nutzer mit HTTP 403. Seine Diagnose war offline geprüft. Am 1. Dezember 2026 wurde er vollständig aus der aktiven Implementierung entfernt und durch Gemini ersetzt.
 
 ## Mehrere öffentliche GitHub-Repositories
 
@@ -162,7 +170,7 @@ Die Texte liegen lokal in `data/imports/objects/`; `manifest.json` enthält je R
 
 Mit `--list-imports` steht dabei, dass ein README beim Import aktuell war und der heutige GitHub-Stand offline nicht erneut geprüft wurde. Wenn bei einem späteren Import bereits ein neuer Commit bekannt wurde, aber die Aktualisierung scheitert, wird der alte Eintrag als veraltet markiert und bleibt durchsuchbar. Ist der Remote-Stand unbekannt, zeigt die Meldung genau diese Unsicherheit.
 
-Die Requests-Demo nutzt weiterhin die mitgelieferte Datei `data/documents/requests.README.md`; sie muss nicht in den neuen Importbestand kopiert werden. Die Befehle `--question`, `--evaluate`, `--answer` und `--live-test` behalten ihre bisherige Bedeutung. M4 ruft keine KI auf; Groqs vorhandener M3-Pfad ist weiterhin nur für die Requests-Demo eingerichtet.
+Die Requests-Demo nutzt weiterhin die mitgelieferte Datei `data/documents/requests.README.md`; sie muss nicht in den neuen Importbestand kopiert werden. Die Befehle `--question`, `--evaluate`, `--answer` und `--live-test` behalten ihre bisherige Bedeutung. M4 ruft keine KI auf; der vorhandene Gemini-M3-Pfad ist weiterhin nur für die Requests-Demo eingerichtet.
 
 GitHub erlaubt öffentliche API-Lesezugriffe ohne Anmeldung, aber setzt ein Rate-Limit: Bei einem `403` oder `429` nennt die Anwendung den möglichen API-Limitfehler. Ein erneuter Import benötigt Netzwerkzugriff; Suche und Tests nach dem Import laufen lokal.
 
@@ -176,7 +184,7 @@ Die Kopie unter `data/documents/requests.README.md` stammt aus dem öffentlichen
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Die 38 Offline-Tests prüfen M1 bis M5, darunter den M3-Antwortpfad mit simuliertem Client sowie M4 mit simulierten GitHub-Antworten. Die M3-Diagnosetests prüfen Organisations- und Projektsperre, fehlende/ungültige Details, Lese- und Größenfehler, ausgeblendete Geheimnisse sowie weiterhin sichtbare Textstellen bei HTTP 403. Die M5-Tests prüfen BM25s Rangfolge bei seltenen Wörtern, stabile Gleichstände, leere Treffer und Belege im Top 3. Kein Test benötigt einen API-Schlüssel oder greift auf das externe Netzwerk zu.
+Die Offline-Tests prüfen M1 bis M5, darunter Gemini mit simuliertem SDK-Transport sowie GitHub mit simulierten Antworten. Die Gemini-Tests prüfen Berechtigungs- und Kontingentfehler, ungültige Antworten, ausgeblendete Geheimnisse, weiterhin sichtbare Textstellen und genau einen Generierungsaufruf. Die M5-Tests prüfen BM25s Rangfolge bei seltenen Wörtern, stabile Gleichstände, leere Treffer und Belege im Top 3. Kein Test benötigt einen API-Schlüssel oder greift auf das externe Netzwerk zu.
 
 **Übung zu Meilenstein 1:** Ergänze in einer eigenen README-Kopie vor einem Absatz `## Neue Überschrift` und vergleiche die Abschnittskennungen und Zeilenbereiche.
 

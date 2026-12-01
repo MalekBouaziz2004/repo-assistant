@@ -2,9 +2,9 @@
 
 ## Zweck und Status
 
-Dieses Dokument beschreibt die vorhandene Anwendung und den schrittweisen Zielaufbau. M1–M5 sind implementiert. Die Anwendung liest das mitgelieferte Requests-README, teilt es in Abschnitte mit Originalzeilen, sucht lokal nach Wortüberschneidungen oder BM25 und vergleicht beide Verfahren offline anhand fest gepinnter Fragen zu Flask und HTTPX. Der vorhandene M3-Groq-Antwortpfad ist mit simuliertem Client geprüft; ein echter Nutzeraufruf wurde mit HTTP 403 abgewiesen, eine erfolgreiche Live-Antwort steht aus. M4 kann mehrere öffentliche GitHub-READMEs lokal importieren und durchsuchen.
+Dieses Dokument beschreibt die vorhandene Anwendung und den schrittweisen Zielaufbau. M1–M5 sind implementiert. Die Anwendung liest das mitgelieferte Requests-README, teilt es in Abschnitte mit Originalzeilen, sucht lokal nach Wortüberschneidungen oder BM25 und vergleicht beide Verfahren offline anhand fest gepinnter Fragen zu Flask und HTTPX. M3 verwendet ausschließlich Google Gemini über das offizielle SDK `google-genai`. Der Antwortpfad wird offline mit simuliertem SDK-Transport geprüft; eine echte Gemini-Antwort steht aus. M4 kann mehrere öffentliche GitHub-READMEs lokal importieren und durchsuchen.
 
-Repo Assistant verwendet Dokumentation als Wissensquelle. Der Einstieg ist ein Python-Programm im Terminal. Die Dokumentsuche läuft lokal, die optionale Textgenerierung läuft über Groq. Dafür werden Frage und ausgewählte öffentliche Passagen übertragen. Ein früherer Live-Aufruf mit `openai/gpt-oss-20b` wurde mit HTTP 403 abgewiesen; ein erneuter Aufruf steht aus, bis Free-Tarif und Modellberechtigung für das konkrete Projekt geprüft sind.
+Repo Assistant verwendet Dokumentation als Wissensquelle. Der Einstieg ist ein Python-Programm im Terminal. Dokumentverarbeitung und Suche laufen lokal, optionale Textgenerierung läuft über die Gemini Developer API. Dafür werden Frage und ausgewählte öffentliche Passagen an Google übertragen. Es gibt keine Anbieterauswahl.
 
 ## Entscheidungen
 
@@ -15,11 +15,11 @@ Repo Assistant verwendet Dokumentation als Wissensquelle. Der Einstieg ist ein P
 | Quelldaten | Mitgeliefertes Requests-README sowie ausdrücklich importierte öffentliche GitHub-READMEs | Reproduzierbare Versuche über Projektgrenzen |
 | Zerlegung | Markdown-Abschnitte mit Zeilenangaben und Größenbegrenzung | Nachvollziehbare Quellen und begrenzter Kontext |
 | Suche | Wortüberschneidungen als Baseline plus BM25 als messbarer Vergleich | BM25 beeinflusst seltene Wörter und Chunk-Längen; sein Nutzen wird auf denselben Daten geprüft |
-| Generierung | Groq, Modell aus `GROQ_MODEL`; nur nach bestätigtem Free-Zugang verwenden | Gehostete Verarbeitung unter einem Budget von 0 Euro; Tarif und Zugriffsrechte sind kontospezifisch |
+| Generierung | Gemini Developer API mit `google-genai==3.6.1`; `GEMINI_MODEL` aus der Umgebung | Offizielles SDK und dokumentierte kostenlose Tokens im Free Tier; Zugang des Nutzerprojekts bleibt bis zum Live-Test offen |
 | Speicherung | UTF-8-Dateien nach Git-Blob-Hash plus atomische JSON-Manifestdatei | Vollständige Updates und lokale Quellenprüfung |
 | Verifikation | Kleine Offline-Tests mit `unittest`; feste Referenzfragen ab Meilenstein 2 | Wiederholbare Prüfungen ohne API-Verbrauch |
 
-Öffentliche Preise, tarifabhängige Rate-Limits und konkrete Projektberechtigungen werden getrennt dokumentiert. Open-Weight-Lizenz ist keine API-Preis- oder Zugriffsangabe. Groq ist eine technische Ausgangsentscheidung. Ein Anbieterwechsel soll die Dokumentverarbeitung und Referenzfragen weiterverwenden können.
+Öffentliche Preise, tarifabhängige Rate-Limits und konkrete Projektberechtigungen werden getrennt dokumentiert. Eine Modelllizenz ist keine API-Preis- oder Zugriffsangabe. Die öffentlichen Free-Tier-Preise und der vom Nutzer gemeldete Kontostand werden getrennt von einem erfolgreichen Live-Test dokumentiert.
 
 ## Datenfluss
 
@@ -47,7 +47,7 @@ Die Einträge werden mit dem jeweils passenden Meilenstein angelegt.
 | src/repo_assistant/github_import.py | Öffentliche GitHub-API, Commit-Pinning, Blob-Prüfung und lokale Speicherung |
 | src/repo_assistant/documents.py | Einlesen, Markdown-Aufteilung und Quelldaten |
 | src/repo_assistant/retrieval.py | Bewertung und Auswahl der Treffer |
-| src/repo_assistant/generation.py | Prompt und Groq-Aufruf |
+| src/repo_assistant/generation.py | Prompt, Gemini-SDK-Aufruf, sichere Fehler und Quellenprüfung |
 | src/repo_assistant/evaluation.py | Referenzfragen ausführen und Ergebnisse auswerten |
 | data/documents/ | Mitgeliefertes öffentliches Requests-Beispieldokument samt Herkunft |
 | data/imports/ | Lokaler, ignorierter Importbestand: Manifest und Inhalte nach Blob-Hash |
@@ -57,7 +57,7 @@ Die Einträge werden mit dem jeweils passenden Meilenstein angelegt.
 | .env.example | Konfigurationsnamen mit leeren Beispielwerten |
 | pyproject.toml | Python-Paket und benötigte Abhängigkeiten |
 
-Für M1 genügten Dokumentverarbeitung, CLI und zugehörige Prüfungen. M2 ergänzte Retrieval, Offline-Auswertung und Referenzfragen. M3 nutzt `generation.py` mit einem einzelnen HTTP-Aufruf und Quellenprüfung. M4 ergänzt den authentifizierungsfreien öffentlichen GitHub-Importer und Mehrprojekt-Suche. M5 vergleicht Wortsuche und BM25 auf demselben lokalen Mehrprojektbestand. Ausführbare Befehle stehen zusammen mit ihrer Implementierung im README.
+Für M1 genügten Dokumentverarbeitung, CLI und zugehörige Prüfungen. M2 ergänzte Retrieval, Offline-Auswertung und Referenzfragen. M3 nutzt `generation.py` mit einem einzelnen SDK-Generierungsaufruf und Quellenprüfung. M4 ergänzt den authentifizierungsfreien öffentlichen GitHub-Importer und Mehrprojekt-Suche. M5 vergleicht Wortsuche und BM25 auf demselben lokalen Mehrprojektbestand. Ausführbare Befehle stehen zusammen mit ihrer Implementierung im README.
 
 ## Daten und Quellen
 
@@ -75,17 +75,21 @@ Für die Suchauswertung in `evaluation.py` wird eine Passage nur dann als Treffe
 
 ## Konfiguration und API-Verbrauch
 
-GROQ_API_KEY und GROQ_MODEL werden aus der Umgebung geladen. Die vorhandene `.env.example` enthält leere Werte. Eine lokale `.env`-Datei wird durch Git ignoriert und nicht automatisch geladen. `GROQ_FREE_TIER_CONFIRMED=1` ist eine lokale Bestätigung, keine Tarif- oder Modellzugriffsprüfung. Vor dem Live-Aufruf muss der Nutzer in der Groq Console die Free-Stufe und Modellfreigabe im ausgewählten Projekt selbst prüfen.
+`GEMINI_API_KEY` und `GEMINI_MODEL` kommen ausschließlich aus der Umgebung; beide sind erforderlich. `.env.example` hat leere Werte, `.env` ist ignoriert und wird nicht automatisch geladen. Eine zusätzliche Bestätigungsvariable ist nicht erforderlich. Der Nutzer meldet Google AI Studio mit „Niveau sans frais“ (Free Tier); das ist eine Nutzerangabe, kein vom Programm geprüfter Tarif.
 
-Für den ersten Stand gelten ein maximaler Kontext von 12.000 Zeichen, ein Antwortlimit von 500 Completion-Tokens über das dokumentierte API-Feld `max_completion_tokens` und eine Wartezeit von 30 Sekunden. Die Frage ist zusätzlich auf 1.000 Zeichen begrenzt. Zeichen und Tokens sind verschiedene Größen, deshalb prüft ein späterer Live-Test die Eignung dieser Startwerte.
+Am 1. Dezember 2026 nennen Googles offizielle [Preise](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite) kostenlose Eingabe- und Ausgabetokens einschließlich Thinking im Free Tier für `gemini-3.5-flash-lite`. Die [Modellseite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite) beschreibt stabile Textausgabe und strukturierte Antworten. Ob das konkrete Nutzerprojekt dieses Modell aufrufen kann, bleibt bis zum Live-Test offen. Die Anwendung aktiviert keine Abrechnung und kann den Tarif nicht aus dem Schlüssel ableiten.
 
-Eine Frage löst höchstens einen Generierungsaufruf aus. Der Standardbibliotheks-Client führt keine automatischen Wiederholungen aus; Anbieterwechsel sind nicht implementiert. Ein HTTP-429-Fehler wird als ausgeschöpftes Kontingent beziehungsweise Rate-Limit erklärt. Die Anwendung zeigt vorhandene Suchtreffer weiterhin an.
+`GeminiClient` lädt das SDK erst im Antwortpfad. Dadurch bleiben lokale Befehle unabhängig von der SDK-Initialisierung. Der Client setzt die Gemini Developer API ausdrücklich (`enterprise=False`, feste Google-Basis-URL und `api_version="v1"`), übergibt den Schlüssel explizit und verwendet ausschließlich das angegebene Modell. Frage und Passagen aus der bisherigen Suche bleiben unverändert. Die Systemanweisung wird getrennt über `system_instruction` übergeben. `response_mime_type="application/json"` und ein JSON-Schema fordern die drei bestehenden Antwortfelder an; die Anwendung prüft sie weiterhin selbst.
 
-Bei einem `urllib.error.HTTPError` bildet `generation.py` zunächst eine feste Meldung aus dem HTTP-Status. `safe_http_diagnostic` liest höchstens 8.193 Bytes der vorhandenen Fehlerantwort und akzeptiert JSON nur bis 8.192 Bytes. Sie übernimmt ausschließlich `error.code` und `error.type` aus einer festen Liste bekannter Kennungen. Diese Liste verhindert die Ausgabe beliebiger Zeichenfolgen aus vermeintlichen Diagnosefeldern. Bei HTTP 403 unterscheiden `model_permission_blocked_org` und `model_permission_blocked_project` die Sperrebene. Unbekannte oder ungültige Werte werden einzeln verworfen; bei fehlendem JSON, ungültigem UTF-8, Lesefehler oder Übergröße bleibt nur der sichere HTTP-Status. Weder `error.message` noch Header oder die vollständige Antwort werden ausgegeben. Der Client schließt die Fehlerantwort und erzeugt wie bisher einen `GenerationError` ohne sichtbare ursprüngliche Exception. Die CLI zeigt anschließend die bereits gefundenen Passagen. Für den vergangenen echten 403 ist die Sperrebene weiterhin unbekannt; es gab keinen neuen Live-Aufruf.
+Limits: 12.000 Kontextzeichen, 1.000 Zeichen pro Frage, 500 Ausgabetokens über `max_output_tokens`, ein Antwortkandidat und 30 Sekunden HTTP-Zeitlimit über `HttpOptions(timeout=30000)` in Millisekunden. Die minimale Denkstufe reduziert den Aufwand bei kurzen Dokumentfragen; interne Thinking-Tokens können das Ausgabebudget ebenfalls beanspruchen. Das Zeichenbudget ist kein Tokenlimit. Die Eignung dieser Werte für echte Antworten ist offen.
 
-Die Laufzeit der Anwendung liegt auf dem eigenen Laptop. Die Anwendung kann Tarif oder Modellberechtigung des Kontos nicht aus dem Modellnamen oder aus `GROQ_FREE_TIER_CONFIRMED` ableiten. Die aktuelle [Groq-Modellseite](https://console.groq.com/docs/model/openai/gpt-oss-20b) listet für `openai/gpt-oss-20b` $0.075/1M Input-Tokens und $0.30/1M Output-Tokens. Die getrennte [Rate-Limits-Seite](https://console.groq.com/docs/rate-limits) führt das Modell mit Free-Plan-Limits (aktuell 30 RPM, 1.000 RPD, 8.000 TPM, 200.000 TPD). Diese öffentlichen Angaben ersetzen nicht die Prüfung der konkreten Tarif- und Projektberechtigung; exakte Limits sind laut Anbieter organisationsspezifisch. Groq beschreibt HTTP 403 als Berechtigungsbeschränkung und weist darauf hin, dass Organisations- und Projektbeschränkungen Modellzugriff sperren können ([Fehlercodes](https://console.groq.com/docs/errors), [Modellberechtigungen](https://console.groq.com/docs/model-permissions)). Ein Nutzer-Live-Aufruf mit dem Modell schlug mit 403 fehl. Das Nutzerprojekt ist nicht einsehbar; daher ist die Free-Live-Prüfung offen und es erfolgte kein Wiederholungsaufruf.
+`HttpRetryOptions(attempts=1)` deaktiviert Wiederholungen einschließlich SDK-Versuchen nach HTTP 429/5xx. `automatic_continuation=False` verhindert automatische Folgeanfragen bei Fortsetzungen. Tools und automatische Funktionsaufrufe sind deaktiviert. `--live-test` verwendet Q01 und erzeugt höchstens einen Generierungsaufruf; die Anwendung führt keine Modellabfrage vorab aus. Bei leerer Trefferliste entfallen Client und SDK-Aufruf vollständig.
 
-Zur Prüfung in der Console: Organisation und API-Schlüssel zugehöriges Projekt wählen; unter `Settings → Billing` den Tarif `Free` prüfen, ohne ein Upgrade zu starten; unter `Settings → Organization → Limits` eine organisationsweite Modellsperre und unter `Settings → Projects → Limits` die Projektfreigabe prüfen. Organisationssperren haben Vorrang. Für die organisationsspezifischen Limits ist die [Limits-Seite](https://console.groq.com/settings/limits) maßgeblich. Die [Billing-FAQ](https://console.groq.com/docs/billing-faqs) beschreibt den Developer-Tarif als nutzungsabhängig abgerechnet. Ein 403 führt zu keiner automatischen Änderung am Modell oder Tarif. Ein 402 wird als Abrechnungsproblem mit Hinweis gegen Tarifaktivierung ausgegeben.
+SDK-API-Fehler werden ausschließlich nach geprüftem numerischem HTTP-Status auf feste deutsche Meldungen abgebildet. 401/403 erklären Schlüssel- oder Projektberechtigung, 429 Kontingent oder Rate-Limit, 400/402 führen zu einem Hinweis ohne Abrechnungsaktivierung. Timeout und Netzwerkfehler erhalten sichere Meldungen. Andere SDK-Ausnahmen werden ebenfalls an dieser Grenze abgefangen, da ihre Texte Schlüssel oder vollständige Antworten enthalten können. Rohe Fehlertexte, Header und Schlüssel werden nicht ausgegeben. Der SDK-Client wird nach dem Versuch geschlossen.
+
+Antworten mit Tokenabbruch, Fortsetzungsanforderung, Sicherheitssperre, fehlendem Kandidaten oder ungültigem Text werden zurückgewiesen. Die Anwendung liest die Textteile direkt, ohne die SDK-Ausgabehilfen zu verwenden, die weitere Antwortteile protokollieren können. Sie begrenzt den übernommenen Antworttext zusätzlich auf 262.144 UTF-8-Bytes; dies ist eine Prüfung nach dem SDK-Empfang, kein Limit des gesamten HTTP-Antwortkörpers. Anschließend prüfen `parse_answer` und die bestehende Quellenzuordnung JSON und Kennungen. Bei jedem Fehler zeigt die CLI die gefundenen Passagen mit Originalzeilen.
+
+Historie: Der frühere Groq-Pfad war offline geprüft und scheiterte beim Nutzer mit HTTP 403. Am 1. Dezember 2026 wurden Client, Konfiguration und Diagnose dieses Anbieters vollständig aus der aktiven Implementierung entfernt. Es gibt keinen Rückfall auf einen früheren Anbieter.
 
 ## Umgang mit Modellantworten
 
@@ -97,24 +101,21 @@ Eine fehlende oder unbekannte Quellenkennung führt zu einer verständlichen Mel
 
 ## Verifikation
 
-Offline-Tests prüfen die Erhaltung von Dokumentinhalt und Quellzeilen, die Wortsuche, BM25-Rangfolge und Gleichstände, Recall@3 und unbeantwortbare Treffer, M3-Quellenkennungen sowie M4-Imports mit simulierten GitHub-Antworten und simuliertem Transport. Sie decken Auto-README, alternative Pfade, Aktualisierung, mehrere Projekte, falsche Namen, fehlende Dateien, Netzwerkfehler, Schreibfehler und Commit-/Zeilenlinks ab. Seit dem 1. Dezember 2026 prüfen vier zusätzliche Tests sichere HTTP-Fehlerdetails, Rückfallfälle und erhaltene Textstellen. Alle 38 Tests bestanden ohne externe Netzwerk- oder KI-Aufrufe. Zusätzlich wurden Flask und HTTPX am 30. November 2026 live über die öffentliche GitHub-API ohne Anmeldung importiert und ihre Quellenlinks lokal geprüft.
+M1/M2/M4/M5 bleiben durch die vorhandenen Offline-Tests für Originalzeilen, Wortsuche, BM25, Recall@3, unbeantwortbare Fragen und GitHub-Importfehler abgedeckt. Die Gemini-Tests behalten die RAG-Fälle Q01, Q05 und Q10 sowie ungültige Quellen bei. Zusätzliche Tests verwenden das echte installierte SDK mit einem HTTP-Transport im Speicher und gesperrten externen Socket-Verbindungen. Sie prüfen Anfrageformat, Zeit-/Tokenlimits, genau eine Anfrage bei Erfolg und Fehlern, ausgeschaltete Fortsetzungen, sichere Fehlerausgabe sowie den CLI-Live-Test ausschließlich mit simuliertem Transport.
 
-Die M2-Auswertung hält die Requests-Version, Fragekennungen und Chunk-Größe fest. M5 hält zusätzlich beide Repository-Commits, Blob-Hashes, 12 Fragen, Chunk-Größe und BM25-Parameter fest. Im derzeit gemessenen Bestand erreichen beide Verfahren 6/8 = 75 % Recall@3; bei 3/4 unbeantwortbaren Fragen liefern sie trotzdem Treffer. Das belegt für diesen Testsatz keine Recall-Verbesserung durch BM25. Die Antwortprüfung bewertet Aussage, Beleg und Umgang mit fehlendem Wissen separat und ist nicht Teil dieses M5-Suchvergleichs.
+Die historischen Offline-Suchmessungen bleiben Requests 7/8 Recall@3 sowie Flask/HTTPX 6/8 für beide Verfahren. Der Anbieterwechsel bewertet keine Verbesserung der Such- oder Antwortqualität. Ein echter Gemini-Aufruf wurde nicht ausgeführt. Modellzugang, tatsächlicher Tarif und echte Belegtreue werden nicht als unabhängig verifiziert dargestellt.
+
+Am 1. Dezember 2026 bestanden alle 37 Offline-Tests. `--evaluate` bestätigte 7/8 Recall@3 und `--compare-search` je 6/8 für Wortsuche und BM25 erneut auf dem unveränderten lokalen Bestand. Die Paketinstallation des SDKs benötigte Internet; Tests und Suchauswertung benötigten keinen Anbieter- oder GitHub-Aufruf.
 
 ## Technische Referenzen
 
-Die Groq-Angaben wurden am 30. November 2026 gegen die folgenden offiziellen Dokumentationsseiten geprüft. Das konkrete Nutzerkonto, sein Tarif und seine Modellfreigabe wurden nicht geprüft; ein gemeldeter Live-Aufruf endete mit HTTP 403. Die API-Antwort wurde nicht erneut angefordert.
+Gemini-Quellen geprüft am 1. Dezember 2026:
 
-- [Groq Quickstart](https://console.groq.com/docs/quickstart)
-- [Groq Rate Limits](https://console.groq.com/docs/rate-limits)
-- [Groq Supported Models](https://console.groq.com/docs/models)
-- [Groq Model Permissions](https://console.groq.com/docs/model-permissions)
-- [Groq API Error Codes](https://console.groq.com/docs/errors)
-- [Groq GPT-OSS 20B Model Pricing](https://console.groq.com/docs/model/openai/gpt-oss-20b)
-- [Groq Billing FAQs](https://console.groq.com/docs/billing-faqs)
-- [Groq Model Deprecation](https://console.groq.com/docs/deprecations)
-- [Groq API Reference](https://console.groq.com/docs/api-reference)
-- [OpenAI Open Models](https://openai.com/open-models/)
+- [Google Gemini Quickstart](https://ai.google.dev/gemini-api/docs/quickstart)
+- [Google Gemini Preise](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite)
+- [Modell: Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
+- [Thinking-Einstellungen](https://ai.google.dev/gemini-api/docs/thinking)
+- [Offizielles Python-SDK und Konfiguration](https://github.com/googleapis/python-genai)
 - [GitHub REST API: Contents und README-Endpunkte](https://docs.github.com/en/rest/repos/contents)
 - [GitHub REST API: Commits](https://docs.github.com/en/rest/commits/commits)
 - [GitHub REST API: Rate Limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)

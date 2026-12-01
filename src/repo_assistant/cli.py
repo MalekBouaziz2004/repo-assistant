@@ -10,7 +10,7 @@ from .evaluation import (
     compare_search_methods, evaluate, git_blob_sha, load_comparison_reference,
     load_questions, validate_comparison_corpus,
 )
-from .generation import GenerationError, GroqClient, generate_answer
+from .generation import GenerationError, GeminiClient, generate_answer
 from .github_import import GitHubClient, ImportError, ImportStore, fetch_readme, validate_repository
 from .retrieval import search
 
@@ -85,7 +85,7 @@ def main() -> int:
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--question", help="Frage stellen und bis zu drei Suchtreffer anzeigen")
     action.add_argument("--evaluate", action="store_true", help="Zehn Referenzfragen offline auswerten")
-    action.add_argument("--answer", help="Mit Groq aus gefundenen Passagen antworten")
+    action.add_argument("--answer", help="Mit Gemini aus gefundenen Passagen antworten")
     action.add_argument("--live-test", action="store_true", help="Bewusster Live-Test mit Referenzfrage Q01 (ein API-Aufruf)")
     action.add_argument("--import-repo", metavar="owner/name", help="Öffentliches GitHub-README importieren oder aktualisieren")
     action.add_argument("--search-imports", metavar="FRAGE", help="Alle importierten READMEs lokal durchsuchen")
@@ -226,7 +226,7 @@ def main() -> int:
             metadata = json.loads(DEFAULT_SOURCE.read_text(encoding="utf-8"))
             if metadata["document_id"] != args.path.stem or metadata["blob_sha"] != git_blob_sha(text):
                 raise GenerationError("Das README stimmt nicht mit der gespeicherten öffentlichen Quelle überein.")
-            client = GroqClient.from_environment()
+            client = GeminiClient.from_environment()
             result = generate_answer(answer_question, hits, client, metadata["source_url"])
         except (OSError, ValueError, KeyError) as error:
             print("Fehler: Die Quelldaten sind nicht lesbar oder unvollständig.", file=sys.stderr)
