@@ -80,3 +80,13 @@ def search_bm25(question: str, chunks: list[Chunk], limit: int = 3,
             scored.append((score, chunk))
     scored.sort(key=lambda item: (-item[0], item[1].document_id, item[1].start_line, item[1].chunk_id))
     return [Hit(rank, score, chunk) for rank, (score, chunk) in enumerate(scored[:limit], 1)]
+
+
+def search_with_method(question: str, chunks: list[Chunk], method: str = "overlap",
+                       limit: int = 3) -> list[Hit]:
+    """Use one of the existing rankers for a terminal search or answer context."""
+    if method == "overlap":
+        return search(question, chunks, limit)
+    if method == "bm25":
+        return search_bm25(question, chunks, limit)
+    raise ValueError("Suchmethode muss 'overlap' oder 'bm25' sein.")

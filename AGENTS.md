@@ -19,7 +19,7 @@ Ein aktuelles Beispiel ist „How do I install Requests with pip?“: Die Suche 
 
 ## Stand und Einstieg
 
-Stand am 1. Dezember 2026 sind M1 bis M6 implementiert. Alle 44 Offline-Tests bestanden, darunter sieben M6-Tests mit simulierten Modellantworten. Die lokalen Auswertungen bestätigten Requests Recall@3 7/8 sowie Flask/HTTPX Wortsuche und BM25 jeweils 6/8. Der frühere Groq-Pfad scheiterte beim Nutzer mit HTTP 403 und ist vollständig durch Gemini ersetzt. Ein manueller Gemini-Live-Test für Requests Q01 war erfolgreich; die drei manuell gemeldeten Flask-Fälle und der Suchfehler stehen in README.md und PLAN.md. Die Einzelfälle belegen keine allgemeine Belegtreue oder dauerhaft kostenlose Verfügbarkeit.
+Stand am 1. Dezember 2026 sind M1 bis M7 implementiert. M7 ergänzt overlap/BM25-Auswahl im importierten Such- und Antwortpfad sowie einen lokalen M6-Vergleich pro Repository. Die M7-Auswertung ergab auf acht beantwortbaren Fragen 6/8 Recall@3 für beide Methoden; BM25 findet den bekannten Flask-Serverbeleg auf Rang 3, verfehlt aber den HTTPX-Pythonversionsbeleg. Alle 49 Offline-Tests bestanden, darunter fünf neue M7-Tests. Der frühere Groq-Pfad scheiterte beim Nutzer mit HTTP 403 und ist vollständig durch Gemini ersetzt. Ein manueller Gemini-Live-Test für Requests Q01 war erfolgreich; M7 selbst verwendet weder Gemini noch GitHub. Die Einzelfälle belegen keine allgemeine Belegtreue oder dauerhaft kostenlose Verfügbarkeit.
 
 Lies vor einer Implementierung [ARCHITECTURE.md](ARCHITECTURE.md) und [PLAN.md](PLAN.md). Ein Nutzerauftrag zur Planung allein beauftragt keine Implementierung. Für weitere Live-Prüfungen muss der Nutzer sie bewusst starten; verlange keinen Schlüssel im Chat und aktiviere keine Abrechnung. M6-Tests und Dokumentationsbeispiele dürfen keine echten Gemini- oder GitHub-Aufrufe auslösen.
 
@@ -39,7 +39,7 @@ Prüfe bei späteren Arbeiten zuerst den tatsächlichen Code und den Plan. Verme
 
 Verwende übersichtliche Python-Module und kleine Funktionen. Beginne mit Standardbibliothek und einer Terminaloberfläche. Füge Abhängigkeiten hinzu, wenn der aktuelle Meilenstein sie benötigt.
 
-Die Architektur beschreibt einen schrittweisen Zielaufbau. Lege Module erst an, wenn sie verwendet werden. Die Baseline-Suche zählt nachvollziehbare Wortübereinstimmungen; BM25 ist als gemessene Vergleichsmethode vorhanden. Embeddings und Vektorsuche werden erst anhand einer verbleibenden semantischen Schwäche untersucht.
+Die Architektur beschreibt einen schrittweisen Zielaufbau. Lege Module erst an, wenn sie verwendet werden. Die Baseline-Suche zählt nachvollziehbare Wortübereinstimmungen (`overlap`); BM25 ist als alternative, gemessene Methode für M5/M7 vorhanden. `overlap` bleibt Standard. M7 misst die beiden Verfahren auch im selben Repository-Umfang wie M6. Embeddings und Vektorsuche werden erst anhand einer verbleibenden semantischen Schwäche untersucht.
 
 Prüfe konkrete Fehlerfälle mit kleinen, aussagekräftigen Tests. Automatisierte Tests laufen ohne API-Schlüssel und ohne externe Netzwerkaufrufe; GitHub-Antworten sowie M6-Modellantworten werden simuliert. Ein bewusst gestarteter CLI-Import darf öffentliche GitHub-Daten ohne Anmeldung abrufen. M3/M6-Antwortpfade verwenden Gemini, und jeder separate Antwortbefehl darf höchstens einen Generierungsaufruf senden. Ein API-Schlüssel beweist keinen Tarif; das Budget bleibt 0 Euro. Automatische SDK-Wiederholungen, Fortsetzungen und Funktionsaufrufe müssen deaktiviert bleiben.
 

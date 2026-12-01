@@ -103,13 +103,21 @@ Dokumentinhalte werden als zu untersuchende Daten behandelt. Anweisungen innerha
 
 Eine fehlende oder unbekannte Quellenkennung führt zu einer verständlichen Meldung mit den Originaltreffern. Die Anwendung unterscheidet technische Fehler, fehlende Suchtreffer und eine laut Dokumenten unbeantwortbare Frage.
 
+## Suchmethode im M6-Ablauf (M7)
+
+`retrieval.search_with_method` ist ein kleiner Dispatcher: Er ruft entweder die bereits vorhandene Wortsuche `search` (`overlap`) oder die BM25-Funktion `search_bm25` auf. Die importierte Suche und M6-Antwort verwenden denselben Dispatcher und dieselbe Grenze von drei Treffern. `overlap` bleibt Standard; die CLI zeigt die Methode und weist darauf hin, dass Wertungen nur die Rangfolge angeben.
+
+M5 (`--compare-search`) bleibt die historische gemeinsame Korpusauswertung und verwendet weiterhin seine bisherigen Fragen unverändert. M7 ist eine separate Auswertung für M6: Jede Referenzfrage nennt genau ein Repository, und beide Methoden sehen ausschließlich dessen lokal gespeicherte Chunks. Deshalb berechnet BM25 seine Dokumenthäufigkeiten und Durchschnittslänge je Repository, genau wie eine M6-Antwort, die `--repository` verlangt. `data/evaluation/m7_questions.json` fixiert Repository, Commit, Blob-Hash, Chunk-Limit, Top-k, Sprache, Frage und manuell geprüfte Belegzeilen. Die CLI verifiziert den Import und den tatsächlichen Blob-Hash vor der Rangmessung. Sie bricht bei fehlendem oder abweichendem Stand ab und verwendet keine GitHub-Client-Funktion.
+
+Die Auswertung berichtet den Rang jedes erwarteten Belegs; Recall@3 umfasst nur beantwortbare Fragen. Unbeantwortbare Fragen haben keinen erwarteten Rang und Treffer werden separat gezählt. Treffer sind keine Antwortbelege und belegen keine Beantwortbarkeit. Der Datensatz umfasst zwei READMEs und elf Fragen, also keine repräsentative Qualitätsmessung. Die Ergebnisse sind 6/8 Recall@3 für beide Methoden. BM25 findet den bekannten Flask-Serverbeleg auf Rang 3 (overlap verfehlt ihn), verliert aber den HTTPX-Pythonversionsbeleg (overlap Rang 3). Die Gesamtzahl gleich guter Treffer bedeutet keinen allgemeinen Vorteil. M7 prüft Suchrang und nicht die inhaltliche Qualität einer Gemini-Antwort.
+
 ## Verifikation
 
 M1/M2/M4/M5 bleiben durch Offline-Tests für Originalzeilen, Wortsuche, BM25, Recall@3, unbeantwortbare Fragen und simulierte GitHub-Importfehler abgedeckt. Gemini-Tests prüfen die RAG-Fälle Q01, Q05 und Q10 sowie ungültige Quellen. M6-Tests verwenden lokale Importdateien und simulierte Completion-Clients; sie prüfen Repository-Begrenzung, Links, korrupte Quelldaten, leere Treffer und Fehlerausgabe. Zusätzliche Gemini-Tests verwenden das echte installierte SDK mit einem HTTP-Transport im Speicher und gesperrten externen Socket-Verbindungen. Kein M6-Test führt einen Gemini- oder GitHub-Aufruf aus.
 
 Die historischen Offline-Suchmessungen bleiben Requests 7/8 Recall@3 sowie Flask/HTTPX 6/8 für beide Verfahren. Der Anbieterwechsel bewertet keine Verbesserung der Such- oder Antwortqualität. Ein echter Gemini-Aufruf wurde nicht ausgeführt. Modellzugang, tatsächlicher Tarif und echte Belegtreue werden nicht als unabhängig verifiziert dargestellt.
 
-Am 1. Dezember 2026 bestanden **44/44 Offline-Tests**, einschließlich sieben M6-Tests mit lokalen Fixtures und simulierten Gemini-Antworten. Tests und M6-Ablauf benötigen weder GitHub noch Gemini. Die manuelle M3-Antwort zu Requests Q01 und die drei manuell gemeldeten Flask-Fälle sind in README.md und PLAN.md dokumentiert; diese Beobachtungen werden nicht als allgemeine Qualitätsaussage behandelt.
+Am 1. Dezember 2026 bestanden **49/49 Offline-Tests**, einschließlich sieben M6- und fünf M7-Tests. M7-Tests verwenden lokale Fixtures und einen simulierten Gemini-Client; der Vergleich selbst liest nur die vorhandenen, gepinnten Imports. Die M7-Auswertung ergab 6/8 Recall@3 für beide Methoden; M5 und Requests blieben bei 6/8 beziehungsweise 7/8. Tests und Auswertungen benötigen weder GitHub noch Gemini. Die manuelle M3-Antwort zu Requests Q01 und die drei manuell gemeldeten Flask-Fälle sind in README.md und PLAN.md dokumentiert; diese Beobachtungen werden nicht als allgemeine Qualitätsaussage behandelt.
 
 ## Technische Referenzen
 

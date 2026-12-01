@@ -15,6 +15,7 @@ Die Umsetzung beginnt mit einem README im Terminal und wächst anhand gemessener
 - [x] Meilenstein 4 — Mehrere öffentliche GitHub-Projekte
 - [x] Meilenstein 5 — Suchqualität vergleichen
 - [x] Meilenstein 6 — KI-Antwort zu einem ausgewählten importierten Repository
+- [x] Meilenstein 7 — Suchmethoden im tatsächlichen M6-Repository-Umfang vergleichen
 
 ## Meilenstein 1 — Dokumente verstehen
 
@@ -125,6 +126,24 @@ Die Auswertung liest nur lokale Importdateien und stellt keine GitHub-, KI- oder
 **Fehlerverhalten und Grenzen:** Ein fehlender Import oder beschädigte Metadaten/Datei brechen vor der Generierung mit einer verständlichen Meldung ab. Ohne Worttreffer erfolgt kein Modellaufruf. Bei Gemini- oder Quellenfehlern bleiben Treffer mit den passenden Commit-/Zeilenlinks sichtbar. Der verwendete Commit und der bekannte Aktualitätsstatus werden vor der Antwort angezeigt. Die Offline-Funktion prüft nicht, ob GitHub seit dem letzten Import einen neueren Commit veröffentlicht hat. M3-Limits und die deaktivierten automatischen Wiederholungen/Fortsetzungen gelten unverändert.
 
 **Verifizierte Ergebnisse am 1. Dezember 2026:** Sieben M6-Offline-Tests verwenden ausschließlich lokale Importdaten und simulierte Gemini-Antworten. Sie prüfen Repository-Abgrenzung, korrekte Commit-/README-/Zeilenlinks, angezeigte Veraltet-Warnung, ungültige Quellenkennungen, fehlenden Import, beschädigte Quelldaten, keine Treffer ohne Modellaufruf, sichtbare Passagen bei einem simulierten Gemini-Fehler und die feste Meldung bei einem zu weitgehenden `answerable=false`-Text. Der vollständige Regressionstest `python -m unittest discover -s tests -v` bestand mit **44/44 Tests**. Diese Ergebnisse sind kein Gemini-Live-Test; es gab weder GitHub-Updates noch API-Aufrufe.
+
+## Meilenstein 7 — Suchmethoden im M6-Ablauf vergleichen
+
+**Lernziel:** Erkennen, wie die Auswahl der Rangfunktion die konkreten Top-3-Passagen verändert, bevor der Antwortpfad dieselben Passagen an Gemini weitergibt.
+
+**Umsetzung:** `--search-method overlap|bm25` ist für `--search-imports` und `--answer-imports` verfügbar. `overlap` bleibt Standard. Beide Pfade rufen dieselben vorhandenen Suchfunktionen auf; für dasselbe Repository und dieselbe Frage liefern sie dieselben Top-3-Chunks. Wertungen dienen der Rangordnung, nicht als Antwortsicherheit. Der neue `--compare-m7-search`-Befehl ist getrennt von M5 und wertet jede Frage nur mit den Chunks des ausdrücklich festgelegten Repositorys aus. Vor der Suche prüft er lokalen Importpfad, Commit und tatsächlichen Git-Blob-Hash. Er lädt nichts herunter. Die Fragen und Belegzeilen stehen vor der Rangmessung fest in `data/evaluation/m7_questions.json`; M5-Referenzen und `--compare-search` bleiben unverändert.
+
+**Gepinnter Bestand und Parameter:** Flask `49943b5a94413a530761350f04e896f76e8d620e` / Blob `64f56cac4f9d60020a39b9c2f803b1846796cf6d`, 5 Chunks; HTTPX `e347fb5e93b91f7cf63a575f595f33db8d90fe20` / Blob `2ccecd578c3dfdd4fa1f7fc493309cfc944f7cb3`, 7 Chunks. Elf Fragen: 8 beantwortbare, 3 unbeantwortbare; Deutsch und Englisch. Chunk-Limit 1.200 Zeichen, Top 3, BM25 `k1=1.5`, `b=0.75`. BM25 berechnet Häufigkeiten separat über die Chunks des jeweiligen ausgewählten Repositories, wie im M6-Antwortbefehl.
+
+**Verifizierte Ergebnisse am 1. Dezember 2026:** `python -m repo_assistant.cli --compare-m7-search` ergab für beide Methoden **6/8 = 75,0 % Recall@3**. M7-F01 („Which command starts the Flask development server?“) ist der bekannte M6-Suchfehler: overlap findet den Beleg in README-Zeilen 34–35 nicht unter Top 3, BM25 erreicht Rang 3. Bei M7-H02 verliert BM25 dagegen den Python-Mindestversionsbeleg aus Zeile 104, den overlap auf Rang 3 findet. Weitere Rangänderungen: BM25 stuft den HTTP/2-Installationsbeleg von Rang 1 auf 2, die deutsche Async-Frage von Rang 1 auf 3 und Flask-Projekteigenschaften von Rang 2 auf 3. Beide verfehlen die deutsche Frage, wer Flask entwickelt und unterstützt. Bei 3/3 unbeantwortbaren Fragen zeigt jede Methode trotzdem Treffer; diese Kennzahl ist separat und bedeutet weder falsche Antwort noch Beantwortbarkeit.
+
+Das ist ein kleiner, festgelegter Vergleich zweier README-Versionen und keine repräsentative Qualitätsmessung. BM25 gewinnt den bekannten Serverfall, verliert aber den Pythonversionsfall; die Gesamtkennzahl bleibt gleich. M7 bewertet Passage-Ränge, nicht die Qualität einer generierten Antwort. Live-Gemini, GitHub-Download und Embeddings wurden nicht ausgeführt oder verwendet.
+
+**Einzelner manuell gemeldeter Live-Fall am 1. Dezember 2026:** Die Frage „Which command starts the Flask development server?“ wurde mit `--repository pallets/flask --search-method bm25` beantwortet: „Der Flask-Entwicklungsserver wird mit dem Befehl `flask run` gestartet.“ Quelle S3 zeigte Flask-README-Zeilen 20–37 am Commit `49943b5a94413a530761350f04e896f76e8d620e`; der Nutzer prüfte, dass der Befehl in Zeile 34 steht und übereinstimmt. Das ist ein erfolgreicher einzelner Live-Fall. Die Wortsuche hatte den Beleg zuvor verfehlt. Der Offline-Gesamtvergleich bleibt **6/8 für beide Methoden**; `overlap` bleibt Standard.
+
+**Offline-Prüfung am 1. Dezember 2026:** Fünf neue M7-Tests prüfen die Methodenauswahl, identische Top-3-Passagen im Such- und Antwortpfad mit simuliertem Gemini, Repository-Abgrenzung, reproduzierbare Auswertung und klare Fehler bei fehlenden Imports ohne Netzwerk. `python -m unittest discover -s tests -v` bestand mit **49/49 Tests**. Die Requests-Auswertung blieb bei **7/8**, M5 bei **6/8 für beide Methoden**, und der M7-Bericht wurde identisch wiederholt. `git diff --check` meldete keine Whitespace-Fehler; Git zeigte nur eine LF/CRLF-Konvertierungswarnung für drei geänderte Python-Dateien. Es gab keinen echten Gemini-Aufruf und keinen GitHub-Download.
+
+**Übung:** Führe für die Flask-Serverfrage `--search-imports` einmal mit `--search-method overlap` und einmal mit `--search-method bm25` aus. Vergleiche mit der festgelegten M7-Rangfolge, dann wiederhole es für die HTTPX-Pythonversionsfrage.
 
 **Simulierter M6-Fall:** Das Fixture-README für `pallets/flask` enthält `flask --app hello run`; ein Fake-Client liefert „Führe `flask --app hello run` aus.“. Der geprüfte Link verwendet den synthetischen Test-Commit (`a` wiederholt 40-mal) und Zeilen 1–4. Das ist ausdrücklich ein Offline-Testwert und keine Antwort aus dem echten Flask-Repository.
 

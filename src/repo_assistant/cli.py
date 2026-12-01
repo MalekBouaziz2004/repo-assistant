@@ -7,20 +7,21 @@ import sys
 
 from .documents import read_document, split_markdown
 from .evaluation import (
-    compare_search_methods, evaluate, git_blob_sha, load_comparison_reference,
-    load_questions, validate_comparison_corpus,
+    compare_repository_search_methods, compare_search_methods, evaluate, git_blob_sha,
+    load_comparison_reference, load_m7_reference, load_questions, validate_comparison_corpus,
 )
 from .generation import GenerationError, GeminiClient, generate_answer
 from .github_import import (
     GitHubClient, ImportError, ImportStore, fetch_readme, validate_import_record, validate_repository,
 )
-from .retrieval import search
+from .retrieval import search, search_with_method
 
 
 DEFAULT_DOCUMENT = Path("data/documents/requests.README.md")
 DEFAULT_SOURCE = Path("data/documents/requests.source.json")
 DEFAULT_QUESTIONS = Path("data/evaluation/questions.json")
 DEFAULT_M5_QUESTIONS = Path("data/evaluation/m5_questions.json")
+DEFAULT_M7_QUESTIONS = Path("data/evaluation/m7_questions.json")
 DEFAULT_IMPORTS = Path("data/imports")
 
 
@@ -34,7 +35,7 @@ def _import_status(record: dict) -> str:
 
 
 def _run_imported_search(question: str, repository: str | None, store: ImportStore,
-                         max_chars: int) -> int:
+                         max_chars: int, search_method: str = "overlap") -> int:
     records = store.records()
     if repository is not None:
         key = validate_repository(repository).casefold()
@@ -52,9 +53,10 @@ def _run_imported_search(question: str, repository: str | None, store: ImportSto
         chunks.extend(split_markdown(text, name, max_chars))
         sources[name] = record["source_url"]
         print(f"{name}: {record['path']} @ {record['commit'][:12]} | {_import_status(record)}")
-    hits = search(question, chunks)
+    hits = search_with_method(question, chunks, search_method, limit=3)
+    print(f"Suchmethode: {search_method} (Wertung bestimmt den Rang, keine Antwortsicherheit).")
     if not hits:
-        print("Keine Wortübereinstimmung und damit keine Treffer in den importierten READMEs.")
+        print("Keine passenden Textstellen in den importierten READMEs.")
         return 0
     for hit in hits:
         chunk = hit.chunk
@@ -76,7 +78,7 @@ def _show_imported_passages(hits, record: dict) -> None:
 
 
 def _run_imported_answer(question: str, repository: str, store: ImportStore,
-                         max_chars: int) -> int:
+                         max_chars: int, search_method: str = "overlap") -> int:
     requested = validate_repository(repository)
     record = store.record(requested)
     if record is None:
@@ -88,9 +90,10 @@ def _run_imported_answer(question: str, repository: str, store: ImportStore,
     print(f"Dokument: {record['repository']} | {record['path']} | Commit {record['commit']} | "
           f"Blob {record['blob_sha']}")
     print(f"Aktualität: {_import_status(record)}")
-    hits = search(question, chunks)
+    print(f"Suchmethode: {search_method} (Wertung bestimmt den Rang, keine Antwortsicherheit).")
+    hits = search_with_method(question, chunks, search_method, limit=3)
     if not hits:
-        print("Keine Wortübereinstimmung und damit keine Treffer; kein Gemini-Aufruf.")
+        print("Keine passenden Textstellen; kein Gemini-Aufruf.")
         return 0
 
     try:
@@ -109,6 +112,72 @@ def _run_imported_answer(question: str, repository: str, store: ImportStore,
                   f"{record['commit']} | {source.url}")
     else:
         _show_imported_passages(hits, record)
+    return 0
+
+
+def _run_m7_comparison() -> int:
+    """Evaluate frozen M7 references without GitHub or Gemini calls."""
+    try:
+        reference = load_m7_reference(DEFAULT_M7_QUESTIONS)
+        store = ImportStore(DEFAULT_IMPORTS)
+        records = store.records()
+        chunks_by_repository = {}
+        texts = {}
+        for repository, expected in reference["repositories"].items():
+            record = records.get(repository.casefold())
+            if record is None:
+                raise ValueError(f"{repository} fehlt lokal. Importiere es vor dem Offline-Vergleich.")
+            validate_import_record(record, repository)
+            if any(record.get(key) != expected[key] for key in ("path", "commit", "blob_sha")):
+                raise ValueError(f"{repository} weicht bei Pfad, Commit oder Blob vom M7-Stand ab. "
+                                 "Es wurde nichts heruntergeladen.")
+            text = store.load_text(record)
+            if git_blob_sha(text) != expected["blob_sha"]:
+                raise ValueError(f"README-Blob von {repository} weicht vom M7-Stand ab.")
+            texts[repository] = text
+            chunks_by_repository[repository] = split_markdown(text, repository, reference["max_chars"])
+
+        line_counts = {repository: len(text.splitlines()) for repository, text in texts.items()}
+        for case in reference["questions"]:
+            for span in case["evidence"]:
+                present = any(chunk.start_line <= span["start_line"]
+                              and chunk.end_line >= span["end_line"]
+                              for chunk in chunks_by_repository[case["repository"]])
+                if span["end_line"] > line_counts[case["repository"]] or not present:
+                    raise ValueError(f"Manuell festgelegte Belegzeilen in {case['id']} passen nicht "
+                                     "zum gepinnten README oder dessen Chunks.")
+        result = compare_repository_search_methods(reference, chunks_by_repository,
+                                                  limit=reference["top_k"])
+    except (ImportError, ValueError) as exc:
+        print(f"Fehler: {exc}", file=sys.stderr)
+        return 1
+
+    print("M7: Offline-Vergleich im tatsächlichen M6-Repository-Umfang")
+    for repository, expected in reference["repositories"].items():
+        print(f"- {repository}: {expected['path']} @ {expected['commit']} | Blob {expected['blob_sha']} | "
+              f"{len(chunks_by_repository[repository])} Chunks")
+    print(f"Fragen: {len(reference['questions'])} (beantwortbar: {result.overlap.answerable}; "
+          f"unbeantwortbar: {result.overlap.unanswerable}); max. Zeichen/Chunk: {reference['max_chars']}; "
+          f"Top {reference['top_k']}")
+    print("Wortsuche: Zahl unterschiedlicher gemeinsamer Wörter | BM25: k1=1.5, b=0.75; "
+          "BM25-Statistiken je ausgewähltem Repository. Wertungen sind Rangwerte, keine Antwortsicherheit.")
+    for case in result.cases:
+        category = "bekannter Fehlerfall" if case.category == "known_failure" else "Zusatzfrage"
+        if case.answerable:
+            overlap = f"Rang {case.overlap_rank}" if case.overlap_rank else "nicht Top 3"
+            bm25 = f"Rang {case.bm25_rank}" if case.bm25_rank else "nicht Top 3"
+            print(f"{case.question_id} ({category}; {case.repository}): erwarteter Beleg | "
+                  f"overlap {overlap}; bm25 {bm25}")
+        else:
+            overlap = "Treffer" if case.overlap_hits else "keine Treffer"
+            bm25 = "Treffer" if case.bm25_hits else "keine Treffer"
+            print(f"{case.question_id} ({category}; {case.repository}): unbeantwortbar, kein erwarteter Rang | "
+                  f"overlap {overlap}; bm25 {bm25}")
+    for label, summary in (("overlap", result.overlap), ("bm25", result.bm25)):
+        print(f"{label} Recall@3 (nur beantwortbare Fragen): {summary.found}/{summary.answerable} = "
+              f"{summary.recall_at_3:.1%}; unbeantwortbare Fragen mit Treffern: "
+              f"{summary.unanswerable_with_hits}/{summary.unanswerable}")
+    print("Kleiner, festgelegter Fragenbestand: Ergebnisse beschreiben nur diese README-Versionen und Fragen.")
     return 0
 
 
@@ -142,8 +211,12 @@ def main() -> int:
     action.add_argument("--search-imports", metavar="FRAGE", help="Alle importierten READMEs lokal durchsuchen")
     action.add_argument("--list-imports", action="store_true", help="Importierte Repositories und ihren Stand anzeigen")
     action.add_argument("--compare-search", action="store_true", help="Wortsuche und BM25 offline auf M5-Referenzfragen vergleichen")
+    action.add_argument("--compare-m7-search", action="store_true",
+                        help="Wortsuche und BM25 offline im M6-Repository-Umfang vergleichen")
     parser.add_argument("--readme-path", help="README-Pfad im Repository (nur mit --import-repo)")
     parser.add_argument("--repository", help="Suche auf ein importiertes owner/name begrenzen")
+    parser.add_argument("--search-method", choices=("overlap", "bm25"), default=None,
+                        help="Suchmethode für --search-imports oder --answer-imports (Standard: overlap)")
     args = parser.parse_args()
     if args.readme_path and not args.import_repo:
         parser.error("--readme-path benötigt --import-repo")
@@ -151,10 +224,13 @@ def main() -> int:
         parser.error("--repository benötigt --search-imports oder --answer-imports")
     if args.answer_imports is not None and args.repository is None:
         parser.error("--answer-imports benötigt --repository owner/name")
+    if args.search_method is not None and args.search_imports is None and args.answer_imports is None:
+        parser.error("--search-method benötigt --search-imports oder --answer-imports")
+    selected_method = args.search_method or "overlap"
     if args.answer_imports is not None:
         try:
             return _run_imported_answer(args.answer_imports, args.repository,
-                                        ImportStore(DEFAULT_IMPORTS), args.max_chars)
+                                        ImportStore(DEFAULT_IMPORTS), args.max_chars, selected_method)
         except (ImportError, ValueError) as exc:
             print(f"Fehler: {exc}", file=sys.stderr)
             return 1
@@ -208,6 +284,8 @@ def main() -> int:
             print(f"{label} Recall@3: {summary.found}/{summary.answerable} = {summary.recall_at_3:.1%}; "
                   f"unbeantwortbare Fragen mit Treffern: {summary.unanswerable_with_hits}/{summary.unanswerable}")
         return 0
+    if args.compare_m7_search:
+        return _run_m7_comparison()
     if args.import_repo or args.search_imports is not None or args.list_imports:
         store = ImportStore(DEFAULT_IMPORTS)
         try:
@@ -238,7 +316,8 @@ def main() -> int:
                 for record in sorted(records.values(), key=lambda item: item["repository"].casefold()):
                     print(f"{record['repository']}: {record['path']} @ {record['commit']} | {_import_status(record)}")
                 return 0
-            return _run_imported_search(args.search_imports, args.repository, store, args.max_chars)
+            return _run_imported_search(args.search_imports, args.repository, store, args.max_chars,
+                                        selected_method)
         except (ImportError, ValueError) as exc:
             print(f"Fehler: {exc}", file=sys.stderr)
             return 1

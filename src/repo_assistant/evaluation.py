@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from .documents import Chunk
-from .retrieval import Hit, search, search_bm25
+from .retrieval import Hit, search, search_bm25, search_with_method
 
 
 @dataclass(frozen=True)
@@ -53,6 +53,25 @@ class MethodSummary:
 @dataclass(frozen=True)
 class SearchComparison:
     cases: list[ComparisonCase]
+    overlap: MethodSummary
+    bm25: MethodSummary
+
+
+@dataclass(frozen=True)
+class RepositoryComparisonCase:
+    question_id: str
+    repository: str
+    category: str
+    answerable: bool
+    overlap_rank: int | None
+    bm25_rank: int | None
+    overlap_hits: int
+    bm25_hits: int
+
+
+@dataclass(frozen=True)
+class RepositorySearchComparison:
+    cases: list[RepositoryComparisonCase]
     overlap: MethodSummary
     bm25: MethodSummary
 
@@ -126,6 +145,51 @@ def load_comparison_reference(path: Path) -> dict:
     return reference
 
 
+def load_m7_reference(path: Path) -> dict:
+    """Read the frozen M7 M6-flow question set, separately from M5 references."""
+    try:
+        reference = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"M7-Referenzfragen nicht lesbar: {path}") from error
+    repositories = reference.get("repositories")
+    questions = reference.get("questions")
+    if (reference.get("version") != 1 or reference.get("max_chars") != 1200
+            or reference.get("top_k") != 3 or not isinstance(repositories, dict)
+            or not repositories or not isinstance(questions, list) or not questions):
+        raise ValueError("M7-Referenzdaten haben eine unbekannte Version oder Suchkonfiguration.")
+    for repository, expected in repositories.items():
+        if (not isinstance(repository, str) or not isinstance(expected, dict)
+                or not all(isinstance(expected.get(key), str) and expected[key]
+                           for key in ("path", "commit", "blob_sha"))):
+            raise ValueError("Ungültiger gepinnter Dokumentstand in M7-Referenzdaten.")
+    seen: set[str] = set()
+    for case in questions:
+        if not isinstance(case, dict) or not isinstance(case.get("id"), str):
+            raise ValueError("M7-Frage hat keine gültige Kennung.")
+        if case["id"] in seen:
+            raise ValueError(f"Doppelte M7-Frage: {case['id']}.")
+        seen.add(case["id"])
+        if (case.get("language") not in ("de", "en")
+                or case.get("category") not in ("known_failure", "additional")
+                or not isinstance(case.get("repository"), str)
+                or case["repository"] not in repositories
+                or not isinstance(case.get("question"), str) or not case["question"].strip()
+                or type(case.get("answerable")) is not bool
+                or not isinstance(case.get("evidence"), list)):
+            raise ValueError(f"Ungültige M7-Frage {case['id']}.")
+        if case["answerable"] != bool(case["evidence"]):
+            raise ValueError(f"Beantwortbarkeit und Belegangabe widersprechen sich in {case['id']}.")
+        if case["category"] == "known_failure" and case["id"] != "M7-F01":
+            raise ValueError("M7 enthält einen unerwarteten bekannten Fehlerfall.")
+        for span in case["evidence"]:
+            if (not isinstance(span, dict) or span.get("repository") != case["repository"]
+                    or type(span.get("start_line")) is not int
+                    or type(span.get("end_line")) is not int
+                    or not 1 <= span["start_line"] <= span["end_line"]):
+                raise ValueError(f"Ungültiger Beleg in M7-Frage {case['id']}.")
+    return reference
+
+
 def validate_comparison_corpus(reference: dict, records: dict[str, dict], texts: dict[str, str]) -> None:
     """Ensure the local corpus exactly matches the commits being evaluated."""
     for repository, expected in reference["repositories"].items():
@@ -173,4 +237,39 @@ def compare_search_methods(reference: dict, chunks: list[Chunk], limit: int = 3)
         cases,
         MethodSummary(overlap_found, answerable, unanswerable, overlap_false),
         MethodSummary(bm25_found, answerable, unanswerable, bm25_false),
+    )
+
+
+def compare_repository_search_methods(reference: dict, chunks_by_repository: dict[str, list[Chunk]],
+                                      limit: int = 3) -> RepositorySearchComparison:
+    """Compare rankers per question using only that M6 repository's chunk corpus."""
+    if limit < 1:
+        raise ValueError("Die Trefferzahl muss größer als 0 sein.")
+    cases: list[RepositoryComparisonCase] = []
+    overlap_found = bm25_found = overlap_unanswerable_hits = bm25_unanswerable_hits = 0
+    answerable = sum(case["answerable"] for case in reference["questions"])
+    unanswerable = len(reference["questions"]) - answerable
+    for case in reference["questions"]:
+        repository = case["repository"]
+        chunks = chunks_by_repository.get(repository)
+        if chunks is None:
+            raise ValueError(f"{repository} fehlt im M7-Vergleichsbestand.")
+        overlap_hits = search_with_method(case["question"], chunks, "overlap", limit)
+        bm25_hits = search_with_method(case["question"], chunks, "bm25", limit)
+        overlap_rank = _matching_rank(overlap_hits, case["evidence"])
+        bm25_rank = _matching_rank(bm25_hits, case["evidence"])
+        if case["answerable"]:
+            overlap_found += overlap_rank is not None
+            bm25_found += bm25_rank is not None
+        else:
+            overlap_unanswerable_hits += bool(overlap_hits)
+            bm25_unanswerable_hits += bool(bm25_hits)
+        cases.append(RepositoryComparisonCase(
+            case["id"], repository, case["category"], case["answerable"],
+            overlap_rank, bm25_rank, len(overlap_hits), len(bm25_hits),
+        ))
+    return RepositorySearchComparison(
+        cases,
+        MethodSummary(overlap_found, answerable, unanswerable, overlap_unanswerable_hits),
+        MethodSummary(bm25_found, answerable, unanswerable, bm25_unanswerable_hits),
     )

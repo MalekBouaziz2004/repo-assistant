@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "max_chars": 1200,
+  "top_k": 3,
+  "repositories": {
+    "pallets/flask": {
+      "path": "README.md",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "blob_sha": "64f56cac4f9d60020a39b9c2f803b1846796cf6d"
+    },
+    "encode/httpx": {
+      "path": "README.md",
+      "commit": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+      "blob_sha": "2ccecd578c3dfdd4fa1f7fc493309cfc944f7cb3"
+    }
+  },
+  "questions": [
+    {
+      "id": "M7-F01",
+      "category": "known_failure",
+      "language": "en",
+      "repository": "pallets/flask",
+      "question": "Which command starts the Flask development server?",
+      "answerable": true,
+      "evidence": [{"repository": "pallets/flask", "start_line": 34, "end_line": 35}]
+    },
+    {
+      "id": "M7-F02",
+      "category": "additional",
+      "language": "en",
+      "repository": "pallets/flask",
+      "question": "Does Flask enforce project layout or dependencies?",
+      "answerable": true,
+      "evidence": [{"repository": "pallets/flask", "start_line": 11, "end_line": 14}]
+    },
+    {
+      "id": "M7-F03",
+      "category": "additional",
+      "language": "de",
+      "repository": "pallets/flask",
+      "question": "Was für eine Art Webframework ist Flask?",
+      "answerable": true,
+      "evidence": [{"repository": "pallets/flask", "start_line": 5, "end_line": 9}]
+    },
+    {
+      "id": "M7-F04",
+      "category": "additional",
+      "language": "de",
+      "repository": "pallets/flask",
+      "question": "Wer entwickelt und unterstützt Flask?",
+      "answerable": true,
+      "evidence": [{"repository": "pallets/flask", "start_line": 40, "end_line": 43}]
+    },
+    {
+      "id": "M7-F05",
+      "category": "additional",
+      "language": "en",
+      "repository": "pallets/flask",
+      "question": "Does the Flask README describe Kubernetes deployment?",
+      "answerable": false,
+      "evidence": []
+    },
+    {
+      "id": "M7-H01",
+      "category": "additional",
+      "language": "en",
+      "repository": "encode/httpx",
+      "question": "How do I install HTTPX with optional HTTP/2 support?",
+      "answerable": true,
+      "evidence": [{"repository": "encode/httpx", "start_line": 98, "end_line": 104}]
+    },
+    {
+      "id": "M7-H02",
+      "category": "additional",
+      "language": "de",
+      "repository": "encode/httpx",
+      "question": "Welche Python-Version benötigt HTTPX mindestens?",
+      "answerable": true,
+      "evidence": [{"repository": "encode/httpx", "start_line": 104, "end_line": 104}]
+    },
+    {
+      "id": "M7-H03",
+      "category": "additional",
+      "language": "en",
+      "repository": "encode/httpx",
+      "question": "Which dependency implements HTTPX's underlying transport?",
+      "answerable": true,
+      "evidence": [{"repository": "encode/httpx", "start_line": 124, "end_line": 127}]
+    },
+    {
+      "id": "M7-H04",
+      "category": "additional",
+      "language": "de",
+      "repository": "encode/httpx",
+      "question": "Lässt sich HTTPX im asynchronen Stil aufrufen?",
+      "answerable": true,
+      "evidence": [{"repository": "encode/httpx", "start_line": 16, "end_line": 16}]
+    },
+    {
+      "id": "M7-H05",
+      "category": "additional",
+      "language": "de",
+      "repository": "encode/httpx",
+      "question": "Welche GraphQL-Subscription-API bietet HTTPX?",
+      "answerable": false,
+      "evidence": []
+    },
+    {
+      "id": "M7-F06",
+      "category": "additional",
+      "language": "en",
+      "repository": "pallets/flask",
+      "question": "Who is the current lead maintainer of Flask?",
+      "answerable": false,
+      "evidence": []
+    }
+  ]
+}

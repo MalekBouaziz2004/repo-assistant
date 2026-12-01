@@ -198,6 +198,36 @@ Der M6-Pfad nutzt die vorhandenen Variablen `GEMINI_API_KEY` und `GEMINI_MODEL` 
 
 **Manuell gemeldete Live-Beobachtungen am Flask-Commit `49943b5a94413a530761350f04e896f76e8d620e`:** Bei „Does Flask enforce project layout or dependencies?“ gab Gemini eine passende deutsche Antwort mit S1 für README-Zeilen 3–19; die konkrete Aussage ist in Zeilen 11–14. Bei „Does the Flask README describe Kubernetes deployment?“ erfand das Modell keine Anleitung, behauptete aber zu weitgehend, die Information fehle im gesamten Dokument. Das ist der Anlass für die feste Nichtbeantwortbar-Meldung; die Suche sieht nur die gefundenen Passagen und kann keine Aussage über den Rest des README begründen. Bei „Which command starts the Flask development server?“ verfehlte die Wortsuche den Beleg `flask run` in Zeile 34. Gemini bekam diesen Abschnitt nicht und konnte ihn nicht beantworten. Das ist ein beobachteter Suchfehler; die Suchmethode wurde in dieser Korrektur nicht verändert.
 
+## Suchmethoden im M6-Ablauf (M7)
+
+`--search-imports` und `--answer-imports` verwenden standardmäßig die bisherige Wortsuche (`overlap`). Mit `--search-method bm25` lässt sich dieselbe Suche oder Antwortgenerierung mit dem bereits vorhandenen BM25-Ranker ausführen. Beispiel:
+
+```powershell
+python -m repo_assistant.cli --search-imports "Which command starts the Flask development server?" --repository pallets/flask --search-method overlap
+python -m repo_assistant.cli --search-imports "Which command starts the Flask development server?" --repository pallets/flask --search-method bm25
+python -m repo_assistant.cli --answer-imports "Which command starts the Flask development server?" --repository pallets/flask --search-method bm25
+```
+
+`overlap` zählt unterschiedliche gemeinsame Wörter. BM25 gewichtet seltene Wörter stärker und berücksichtigt die Länge der Textabschnitte. Beide Verfahren verwenden dieselben M1-Chunks und liefern höchstens drei Treffer. Die CLI nennt die Methode. Eine Wertung dient nur zur Sortierung; sie ist keine Wahrscheinlichkeit und keine Antwortsicherheit. Für eine faire Gegenüberstellung von Such- und Antwortpfad muss dieselbe Frage mit demselben `--repository` und derselben Methode ausgeführt werden. Der Antwortbefehl übergibt die gleichen Top-3-Passagen an M6/Gemini.
+
+Der getrennte M7-Vergleich läuft offline und prüft vorab, dass lokale Importdateien mit Pfad, Commit und Blob-Hash übereinstimmen:
+
+```powershell
+python -m repo_assistant.cli --compare-m7-search
+```
+
+Der Vergleich lädt weder GitHub noch ruft er Gemini auf. Jede Frage wird ausschließlich gegen das in `data/evaluation/m7_questions.json` festgelegte Repository ausgewertet. Das ist auch der Dokumentbestand, den der M6-Antwortbefehl für ein `--repository` durchsucht; deshalb berechnet BM25 seine Dokumenthäufigkeiten und Durchschnittslänge jeweils nur über dieses Repository. Beide Verfahren erhalten dieselben gepinnten README-Versionen, dieselben 1.200-Zeichen-Chunks und dieselbe Top-3-Grenze. Das JSON legt die Fragen, Sprachen und manuell geprüften Belegzeilen fest. Es enthält acht beantwortbare Fragen aus beiden Repositories und drei unbeantwortbare Fragen. M7-F01 ist als bereits bekannter Fehlerfall markiert; die übrigen sind Zusatzfragen. Die M5-Fragen und `--compare-search` bleiben unverändert.
+
+**Verifizierte M7-Ergebnisse am 1. Dezember 2026:** Die Auswertung verwendete Flask `49943b5a94413a530761350f04e896f76e8d620e` / Blob `64f56cac4f9d60020a39b9c2f803b1846796cf6d` (5 Chunks) und HTTPX `e347fb5e93b91f7cf63a575f595f33db8d90fe20` / Blob `2ccecd578c3dfdd4fa1f7fc493309cfc944f7cb3` (7 Chunks), 11 festgelegte Fragen und BM25 `k1=1.5`, `b=0.75`. Beide Verfahren erreichten **Recall@3 = 6/8 = 75%**. Bei den drei unbeantwortbaren Fragen lieferten beide trotzdem Treffer (3/3); das sagt nur, dass die Suchwörter irgendwo passten und belegt weder eine Antwort noch Beantwortbarkeit.
+
+- **Bekannter Fehlerfall, Flask-Serverbefehl:** Bei „Which command starts the Flask development server?“ lag der erwartete Beleg Zeilen 34–35 mit der Wortsuche nicht in Top 3. BM25 brachte ihn auf Rang 3. Das behebt diesen beobachteten Retrieval-Fehler für die M7-Frage.
+- **Gegenläufiger Verlust, HTTPX-Mindestversion:** Die Wortsuche fand den Beleg in Zeile 104 auf Rang 3; BM25 platzierte ihn außerhalb der Top 3. Der Gewinn beim bekannten Fall geht also mit einem anderen Fehler einher.
+- **BM25 ändert weitere Ränge:** Beim HTTP/2-Installationsbeleg verschob es Rang 1 auf 2; bei der deutschen Async-Frage Rang 1 auf 3; beim Flask-Beleg zu Framework-Eigenschaften Rang 2 auf 3. Sie blieben unter Top 3. Beide Methoden verfehlten die deutsch formulierte Flask-Frage danach, wer das Projekt entwickelt und unterstützt, weil wichtige deutsche und englische Wörter nicht übereinstimmen.
+
+Das ist ein kleiner, bewusst festgelegter Fragenbestand mit zwei README-Versionen. Er zeigt, dass BM25 beim bekannten Serverfall hilft und zugleich den Pythonversionsbeleg verliert; er belegt **keine allgemeine oder repräsentative Verbesserung**. Es bewertet die Belegpassage im Suchrang, nicht die Qualität einer generierten Gemini-Antwort. Die drei unbeantwortbaren Fragen werden separat gezählt und nie in Recall@3 eingerechnet. Die angezeigten Suchwerte sind Rangwerte, keine Antwortsicherheit. Die Live-Ergebnisse von M6 sind davon getrennt; M7 selbst wurde nur offline ausgeführt.
+
+**Manuell gemeldeter M7-Live-Test am 1. Dezember 2026:** Für „Which command starts the Flask development server?“ wurde `pallets/flask` mit `--search-method bm25` ausgewählt. Die Antwort lautete: „Der Flask-Entwicklungsserver wird mit dem Befehl `flask run` gestartet.“ Quelle S3 verwies auf das Flask-README, Commit `49943b5a94413a530761350f04e896f76e8d620e`, Zeilen 20–37. Der Nutzer prüfte den Beleg: `flask run` steht in Zeile 34 und stimmt mit der Antwort überein. Dies ist ein erfolgreicher einzelner Live-Fall. Bei derselben Frage hatte die Wortsuche den Beleg zuvor verfehlt. Der Fall ändert nicht den Offline-Gesamtvergleich: Beide Methoden bleiben bei 6/8 Recall@3, und `overlap` bleibt Standard.
+
 ## Beispieldokument und Herkunft
 
 Die Kopie unter `data/documents/requests.README.md` stammt aus dem öffentlichen Repository [psf/requests](https://github.com/psf/requests). Originalpfad: `README.md`; Commit: `3c7baaa05ab4aa49cc819ce3a819d260de19c157`. Die [fest gepinnte Quelldatei](https://github.com/psf/requests/blob/3c7baaa05ab4aa49cc819ce3a819d260de19c157/README.md) und die maschinenlesbaren Angaben in `data/documents/requests.source.json` machen die Version prüfbar. Der lokale Git-Blob-Hash `4e5c44555c02f127cd0cca2efa8b22716c78ee23` stimmt mit der Quelldatei überein. Überschriften, Leerzeilen und Formatierung der Kopie wurden übernommen.
@@ -208,7 +238,7 @@ Die Kopie unter `data/documents/requests.README.md` stammt aus dem öffentlichen
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Am 1. Dezember 2026 bestanden **44/44 Offline-Tests** (`unittest discover -s tests -v`), davon sieben M6-Tests. Diese M6-Prüfungen verwenden lokale Fixtures und simulierte Modellantworten; sie bestätigen Repository-Abgrenzung, Commit-/README-/Zeilenlinks, veraltete Imports, beschädigte Daten, fehlende Treffer ohne Modellaufruf, ungültige Quellenkennungen, sichtbare Passagen bei einem simulierten Gemini-Fehler und die feste Meldung bei `answerable=false` selbst dann, wenn der simulierte Modelltext das Fehlen im gesamten README behauptet. Die Gemini-Tests prüfen zusätzlich SDK-Anfrageformat, Limits, Berechtigungs-/Kontingentfehler und genau einen Aufruf. Die GitHub-Tests verwenden simulierte Antworten. Kein Test benötigt einen API-Schlüssel oder greift auf das externe Netzwerk zu.
+Am 1. Dezember 2026 bestanden **49/49 Offline-Tests** (`unittest discover -s tests -v`), davon sieben M6- und fünf neue M7-Tests. Die M7-Tests prüfen Methodenauswahl, identische Top-3-Passagen im Such- und Antwortpfad mit simuliertem Gemini, Repository-Abgrenzung, wiederholbare Auswertung und fehlende lokale Importe. Die M6-Prüfungen verwenden lokale Fixtures und simulierte Modellantworten; sie bestätigen Commit-/README-/Zeilenlinks, veraltete Imports, beschädigte Daten, fehlende Treffer ohne Modellaufruf, ungültige Quellenkennungen, sichtbare Passagen bei einem simulierten Gemini-Fehler und die feste Meldung bei `answerable=false` selbst dann, wenn der simulierte Modelltext das Fehlen im gesamten README behauptet. Die Gemini-Tests prüfen zusätzlich SDK-Anfrageformat, Limits, Berechtigungs-/Kontingentfehler und genau einen Aufruf. Die GitHub-Tests verwenden simulierte Antworten. Kein Test benötigt einen API-Schlüssel oder greift auf das externe Netzwerk zu. Die Offline-Auswertungen ergaben weiterhin Requests **7/8** sowie M5 **6/8 für beide Verfahren**; M7 im M6-Umfang ergab ebenfalls **6/8 für beide Verfahren**. `git diff --check` war ohne Whitespace-Fehler; Git meldete nur die lokale LF/CRLF-Konvertierungswarnung für drei Python-Dateien.
 
 **Übung zu Meilenstein 1:** Ergänze in einer eigenen README-Kopie vor einem Absatz `## Neue Überschrift` und vergleiche die Abschnittskennungen und Zeilenbereiche.
 
@@ -219,3 +249,5 @@ Am 1. Dezember 2026 bestanden **44/44 Offline-Tests** (`unittest discover -s tes
 **Übung zu Meilenstein 4:** Führe eine Suche zuerst mit `--repository pallets/flask` und danach ohne `--repository` aus. Öffne den Commit-Link des Flask-Treffers und prüfe, ob die im Terminal genannten Zeilen 3–19 zum README dieser Version gehören.
 
 **Übung zu Meilenstein 5:** Vergleiche F01 mit `--compare-search`: Warum gelangt der Flask-Befehl mit BM25 auf Rang 1? Ändere in einer Kopie der Frage `command` zu einem häufigeren Wort und beobachte, ob sich die Rangfolge ändert. Die feste Auswertung selbst und ihre Referenzen bleiben dabei unverändert.
+
+**Übung zu Meilenstein 7:** Führe für die Flask-Serverfrage zuerst `--search-method overlap` und dann `--search-method bm25` mit `--search-imports` und anschließend mit `--answer-imports` aus. Vergleiche die Top-3-Abschnitte in beiden Pfaden. Erkläre, warum BM25 den erwarteten Beleg in den Top 3 findet, die Wortsuche aber nicht, und warum das noch nichts über die endgültige Gemini-Antwort aussagt.
