@@ -16,6 +16,7 @@ Die Umsetzung beginnt mit einem README im Terminal und wächst anhand gemessener
 - [x] Meilenstein 5 — Suchqualität vergleichen
 - [x] Meilenstein 6 — KI-Antwort zu einem ausgewählten importierten Repository
 - [x] Meilenstein 7 — Suchmethoden im tatsächlichen M6-Repository-Umfang vergleichen
+- [x] Meilenstein 8 — Lokale Streamlit-Weboberfläche
 
 ## Meilenstein 1 — Dokumente verstehen
 
@@ -153,6 +154,24 @@ Das ist ein kleiner, festgelegter Vergleich zweier README-Versionen und keine re
 
 Eine Portfolio-Demo und eine Bewertung echter KI-Antworten bleiben mögliche spätere Arbeiten, sind nicht Teil dieses Suchvergleichs.
 
+## Meilenstein 8 — Lokale Streamlit-Weboberfläche
+
+**Lernziel:** Die bereits vorhandene lokale Import-, Such- und Antwortlogik durch eine Oberfläche verwenden, ohne zwei getrennte RAG-Datenpfade zu pflegen.
+
+**Umsetzung:** `imported.py` enthält die gemeinsame M6-Verarbeitung: Import prüfen, lokale README-Datei laden, Originalzeilen chunken, mit overlap oder BM25 suchen und optional Gemini einmal aufrufen. CLI und UI rufen diese Funktionen direkt auf. `app.py` startet `web_app.py`; Streamlit ist eine optionale Projektgruppe (`pip install -e ".[ui]"`) und bleibt aus dem CLI-Pflichtpfad heraus. Die Oberfläche bindet den Server an `127.0.0.1`; Repositories werden weiterhin über die CLI importiert.
+
+Die Eingaben und zwei ausdrückliche Formularaktionen sind getrennt. „Textstellen suchen“ bleibt lokal. Nur „Antwort erzeugen“ ruft mit Treffern den vorhandenen Gemini-Pfad auf, höchstens einmal. Ergebnisse sind in der Streamlit-Sitzung Frage, Repository, Methode, README-Pfad, Commit und Blob-Hash zugeordnet; wenn sich eine dieser Angaben ändert, wird das alte Ergebnis ausgeblendet. Dokument- und Modelltext werden als Klartext gerendert. Quellenbuttons verwenden die validierten Manifestdaten und Zeilenbereiche. Bei Generierungsfehlern bleiben Treffer sichtbar; die feste `answerable=false`-Meldung aus M6 gilt weiter.
+
+**Verifizierte Offline-Prüfung am 1. Dezember 2026:** Die vorhandene virtuelle Umgebung erhielt die optionale Streamlit-Abhängigkeit, Version 1.67.0. Sieben M8-Tests bestanden: drei Service-Tests und vier Streamlit-`AppTest`-Tests mit lokalem Import-Fixture und simuliertem Gemini. Geprüft wurden lokale Suche ohne Modellclient, genau ein Aufruf nach expliziter Antwortaktion, kein erneuter Aufruf bei Neuausführungen oder Auswahlwechsel, Repository-Abgrenzung, geprüfter Commit-/Zeilenlink, feste Nichtbeantwortbar-Meldung und sichtbare Passagen bei Anbieterfehlern. Eine lokale Health-Prüfung am Streamlit-Server auf `127.0.0.1` antwortete `ok`; Gemini und GitHub wurden nicht aufgerufen.
+
+**Visuelle Prüfung:** Eine Browserprüfung war hier nicht verfügbar, weil die Computer-Use-Browserumgebung nicht initialisiert werden konnte. `AppTest` hat die Streamlit-Oberfläche und die simulierten Antwortzustände ausgeführt und geprüft; die Darstellung in einem echten Browser bleibt offen.
+
+**Manuelle Demo:** Siehe README.md: eine beantwortbare Flask-Frage mit Quelle, die Kubernetes-Frage ohne ausreichende Belege und der Flask-Startbefehl mit overlap/BM25. Das Beantworten mit Gemini ist eine bewusst ausgelöste einzelne Anfrage und keine bereits ausgeführte Live-Prüfung.
+
+**Gesamtregression:** `python -m unittest discover -s tests -v` bestand nach M8 mit **56/56 Offline-Tests**. Requests blieb bei 7/8 Recall@3; M5 und M7 blieben bei 6/8 für beide Verfahren. `git diff --check` wurde ausgeführt; ein Streamlit-Gemini-Live-Aufruf und ein GitHub-Aufruf fanden nicht statt.
+
+**Übung:** Suche lokal nach `flask run` mit beiden Methoden, ändere anschließend die Auswahl, ohne erneut auf einen Button zu klicken, und beobachte, dass das alte Ergebnis nicht als Resultat der neuen Auswahl angezeigt wird.
+
 ## Mögliche spätere Erweiterungen
 
-Eine Weboberfläche, PDF-Verarbeitung, Quellcodefragen können nach der ersten Demo bewertet werden. Sie erweitern den hier beschriebenen Funktionsumfang und sind eigenständige spätere Aufgaben.
+PDF-Verarbeitung und Quellcodefragen können nach der ersten Demo bewertet werden. Sie erweitern den hier beschriebenen Funktionsumfang und sind eigenständige spätere Aufgaben.

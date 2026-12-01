@@ -228,6 +228,65 @@ Das ist ein kleiner, bewusst festgelegter Fragenbestand mit zwei README-Versione
 
 **Manuell gemeldeter M7-Live-Test am 1. Dezember 2026:** Für „Which command starts the Flask development server?“ wurde `pallets/flask` mit `--search-method bm25` ausgewählt. Die Antwort lautete: „Der Flask-Entwicklungsserver wird mit dem Befehl `flask run` gestartet.“ Quelle S3 verwies auf das Flask-README, Commit `49943b5a94413a530761350f04e896f76e8d620e`, Zeilen 20–37. Der Nutzer prüfte den Beleg: `flask run` steht in Zeile 34 und stimmt mit der Antwort überein. Dies ist ein erfolgreicher einzelner Live-Fall. Bei derselben Frage hatte die Wortsuche den Beleg zuvor verfehlt. Der Fall ändert nicht den Offline-Gesamtvergleich: Beide Methoden bleiben bei 6/8 Recall@3, und `overlap` bleibt Standard.
 
+## Lokale Weboberfläche (M8)
+
+Die Streamlit-Oberfläche nutzt direkt dieselben Funktionen wie die CLI: lokalen Import prüfen, Markdown chunken, `overlap` oder BM25 suchen und optional den vorhandenen Gemini-Antwortpfad ausführen. Die UI startet keine CLI-Unterprozesse, importiert keine Repositories und spricht GitHub nicht an. Nur die ausgewählte lokale README-Datei wird geladen. Die Streamlit-Abhängigkeit ist optional; die bisherigen CLI-Befehle benötigen sie nicht.
+
+Ein Formular bündelt die zwei ausdrücklichen Aktionen **Textstellen suchen** und **Antwort erzeugen**. Repository, Frage und Suchmethode liegen außerhalb des Aktionsformulars, damit Änderungen die Oberfläche aktualisieren können. Ergebnisse werden in der Sitzung mit Frage, Repository, Methode, README-Pfad, Commit und Blob-Hash verknüpft. Passt eine dieser Angaben nach einer Änderung nicht mehr, wird das alte Ergebnis ausgeblendet. Normale Neuausführungen, Aufklappen von Passagen und Suche verwenden keinen Gemini-Client. Die Antwortaktion führt höchstens einen Generierungsaufruf aus; ohne Treffer wird kein Client erzeugt. Bei einem Modellfehler bleiben die vorher gefundenen Passagen sichtbar.
+
+Dokument- und Antworttext werden als Klartext angezeigt. Quellenbuttons werden aus den geprüften Importmetadaten und den Originalzeilen gebaut. Der geprüfte Link bestätigt die Quellenzuordnung, nicht die inhaltliche Richtigkeit. Suchwerte sind nur Rangwerte, keine Antwortsicherheit. Bei `answerable=false` zeigt die UI dieselbe feste Meldung wie M6: „Die Frage lässt sich anhand der gefundenen Textstellen nicht beantworten.“
+
+### Installieren und lokal starten (PowerShell)
+
+Im Projektverzeichnis installierst du die optionale UI-Abhängigkeit:
+
+```powershell
+..venv\Scripts\python.exe -m pip install -e ".[ui]"
+```
+
+Neue öffentliche Repositories importierst du weiterhin bewusst über die CLI, zum Beispiel:
+
+```powershell
+..venv\Scripts\python.exe -m repo_assistant.cli --import-repo pallets/flask
+```
+
+Für die Antwortfunktion setze das Modell und gib den bereits vorhandenen Gemini-Schlüssel verdeckt in die aktuelle PowerShell-Sitzung ein. Die Antwortfunktion braucht ein konfiguriertes Modell und einen Schlüssel; die lokale Suche nicht. Wähle in AI Studio nur das kostenlose Projekt und richte keine Abrechnung ein:
+
+```powershell
+$env:GEMINI_MODEL = "gemini-3.5-flash-lite"
+$geminiSecret = Read-Host "Gemini API key" -AsSecureString
+$geminiPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($geminiSecret)
+try {
+    $env:GEMINI_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($geminiPointer)
+}
+finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($geminiPointer)
+    $geminiSecret.Dispose()
+}
+```
+
+Der Schlüssel erscheint damit nicht als Klartextbefehl im PowerShell-Verlauf. Er wird nicht in der Oberfläche abgefragt oder angezeigt. Starte den Server ausschließlich an der Loopback-Adresse und öffne danach die lokale URL:
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1 --server.port 8501 --server.headless true --browser.gatherUsageStats false
+```
+
+`.streamlit/config.toml` und der Startbefehl binden Streamlit an `127.0.0.1`; anonyme Nutzungsstatistiken sind ausgeschaltet. Öffne `http://127.0.0.1:8501`. Mit `Ctrl+C` beendest du Streamlit. Entferne den Schlüssel anschließend aus der Sitzung:
+
+```powershell
+Remove-Item Env:GEMINI_API_KEY -ErrorAction SilentlyContinue
+```
+
+### Manuelle Demo
+
+1. Wähle `pallets/flask`, stelle „Does Flask enforce project layout or dependencies?“ und klicke **Antwort erzeugen**. Prüfe, dass die Quelle auf Flask-README-Zeilen 11–14 zeigt. Eine Quellenkennung allein ist keine manuelle Prüfung der Aussage.
+2. Stelle „Does the Flask README describe Kubernetes deployment?“ und klicke **Antwort erzeugen**. Wenn Gemini `answerable=false` meldet, muss die Anwendung die feste Meldung über die gefundenen Textstellen zeigen; die Passagen bleiben darunter sichtbar.
+3. Stelle „Which command starts the Flask development server?“ und wähle nacheinander `overlap` und `bm25`. Klicke jeweils zuerst **Textstellen suchen**. Im festgehaltenen M7-Offlinestand verfehlt `overlap` den Beleg in Zeile 34, BM25 findet ihn auf Rang 3. Optional kannst du mit BM25 **Antwort erzeugen** anklicken; dies ist eine einzelne Gemini-Anfrage. `overlap` bleibt der Standard.
+
+Diese manuellen Schritte sind eine Demo, keine bereits ausgeführte Live-Prüfung. Offline geprüfte Antworten werden simuliert. Nur die beiden Aktionsbuttons liegen in einem Formular; Frage und Auswahlfelder aktualisieren die Ergebniszuordnung direkt bei Änderungen. Die [Streamlit-Dokumentation zu Formularen](https://docs.streamlit.io/develop/concepts/architecture/forms) beschreibt, wie Formularaktionen Eingaben bis zum Absenden bündeln. Installation und Start entsprechen der [Streamlit-CLI-Anleitung](https://docs.streamlit.io/get-started/installation/command-line). Die automatisierten UI-Prüfungen verwenden `AppTest` aus der [Streamlit-App-Testdokumentation](https://docs.streamlit.io/develop/concepts/app-testing).
+
+**M8 offline verifiziert am 1. Dezember 2026:** Sieben M8-Tests bestanden: drei Tests der gemeinsamen Service-Funktionen und vier Streamlit-`AppTest`-Tests mit lokalen Imports und Fake-Gemini. Sie prüfen lokale Suche ohne Modellclient, höchstens einen Aufruf nach explizitem Antwortklick, keine neuen Aufrufe bei normalen Reruns oder Methodenänderung, Repository-Abgrenzung, den Commit-/Zeilenlink, die feste Nichtbeantwortbar-Meldung und sichtbare Passagen bei einem simulierten Anbieterfehler. Der Streamlit-Health-Endpunkt auf `127.0.0.1` antwortete `ok`. Die Computer-Use-Browserumgebung ließ sich nicht initialisieren; die visuelle Browserprüfung bleibt offen. Es gab keinen echten Gemini- oder GitHub-Aufruf.
+
 ## Beispieldokument und Herkunft
 
 Die Kopie unter `data/documents/requests.README.md` stammt aus dem öffentlichen Repository [psf/requests](https://github.com/psf/requests). Originalpfad: `README.md`; Commit: `3c7baaa05ab4aa49cc819ce3a819d260de19c157`. Die [fest gepinnte Quelldatei](https://github.com/psf/requests/blob/3c7baaa05ab4aa49cc819ce3a819d260de19c157/README.md) und die maschinenlesbaren Angaben in `data/documents/requests.source.json` machen die Version prüfbar. Der lokale Git-Blob-Hash `4e5c44555c02f127cd0cca2efa8b22716c78ee23` stimmt mit der Quelldatei überein. Überschriften, Leerzeilen und Formatierung der Kopie wurden übernommen.
@@ -238,7 +297,7 @@ Die Kopie unter `data/documents/requests.README.md` stammt aus dem öffentlichen
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Am 1. Dezember 2026 bestanden **49/49 Offline-Tests** (`unittest discover -s tests -v`), davon sieben M6- und fünf neue M7-Tests. Die M7-Tests prüfen Methodenauswahl, identische Top-3-Passagen im Such- und Antwortpfad mit simuliertem Gemini, Repository-Abgrenzung, wiederholbare Auswertung und fehlende lokale Importe. Die M6-Prüfungen verwenden lokale Fixtures und simulierte Modellantworten; sie bestätigen Commit-/README-/Zeilenlinks, veraltete Imports, beschädigte Daten, fehlende Treffer ohne Modellaufruf, ungültige Quellenkennungen, sichtbare Passagen bei einem simulierten Gemini-Fehler und die feste Meldung bei `answerable=false` selbst dann, wenn der simulierte Modelltext das Fehlen im gesamten README behauptet. Die Gemini-Tests prüfen zusätzlich SDK-Anfrageformat, Limits, Berechtigungs-/Kontingentfehler und genau einen Aufruf. Die GitHub-Tests verwenden simulierte Antworten. Kein Test benötigt einen API-Schlüssel oder greift auf das externe Netzwerk zu. Die Offline-Auswertungen ergaben weiterhin Requests **7/8** sowie M5 **6/8 für beide Verfahren**; M7 im M6-Umfang ergab ebenfalls **6/8 für beide Verfahren**. `git diff --check` war ohne Whitespace-Fehler; Git meldete nur die lokale LF/CRLF-Konvertierungswarnung für drei Python-Dateien.
+Am 1. Dezember 2026 bestanden **56/56 Offline-Tests** (`unittest discover -s tests -v`), darunter sieben M6-, fünf M7- und sieben M8-Tests. Die M7-Tests prüfen Methodenauswahl, identische Top-3-Passagen im Such- und Antwortpfad mit simuliertem Gemini, Repository-Abgrenzung, wiederholbare Auswertung und fehlende lokale Importe. M8s `AppTest`-Prüfungen nutzen lokale Fixtures und Fake-Gemini; sie prüfen, dass Suche und Reruns keinen Modellaufruf auslösen, Antwortklicks pro Aktion nur einen Aufruf auslösen, Auswahländerungen alte Ergebnisse verbergen, Quellen dem Repository zugeordnet bleiben und Fehler die Passagen sichtbar lassen. Die M6-Tests prüfen zusätzlich Commit-/README-/Zeilenlinks, veraltete Imports, beschädigte Daten, fehlende Treffer ohne Modellaufruf und ungültige Quellenkennungen. Gemini-Tests prüfen SDK-Anfrageformat, Limits und sichere Fehler; GitHub-Tests verwenden simulierte Antworten. Kein Test benötigt einen API-Schlüssel oder greift auf Gemini oder GitHub zu. Die Offline-Auswertungen ergaben weiterhin Requests **7/8** sowie M5 und M7 jeweils **6/8 für beide Verfahren**. `git diff --check` wurde ausgeführt; die lokale Browserprüfung bleibt wegen einer nicht startenden Computer-Use-Umgebung offen.
 
 **Übung zu Meilenstein 1:** Ergänze in einer eigenen README-Kopie vor einem Absatz `## Neue Überschrift` und vergleiche die Abschnittskennungen und Zeilenbereiche.
 

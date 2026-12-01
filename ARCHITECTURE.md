@@ -48,6 +48,9 @@ Die Einträge werden mit dem jeweils passenden Meilenstein angelegt.
 | Pfad | Aufgabe |
 | --- | --- |
 | src/repo_assistant/cli.py | Argumente, Terminalausgabe und Ablaufsteuerung |
+| src/repo_assistant/imported.py | Gemeinsames Laden, Suchen und Antworten für CLI und UI |
+| src/repo_assistant/web_app.py | Lokale Streamlit-Oberfläche und Sitzungszustand |
+| app.py | Streamlit-Einstiegspunkt |
 | src/repo_assistant/github_import.py | Öffentliche GitHub-API, Commit-Pinning, Blob-Prüfung und lokale Speicherung |
 | src/repo_assistant/documents.py | Einlesen, Markdown-Aufteilung und Quelldaten |
 | src/repo_assistant/retrieval.py | Bewertung und Auswahl der Treffer |
@@ -59,7 +62,7 @@ Die Einträge werden mit dem jeweils passenden Meilenstein angelegt.
 | data/evaluation/m5_questions.json | Mehrprojekt-Fragen mit gepinnten Commits, Hashes und Belegzeilen |
 | tests/ | Kleine deterministische Prüfungen |
 | .env.example | Konfigurationsnamen mit leeren Beispielwerten |
-| pyproject.toml | Python-Paket und benötigte Abhängigkeiten |
+| pyproject.toml | Python-Paket, Gemini-Grundabhängigkeit und optionale UI-Abhängigkeit |
 
 Für M1 genügten Dokumentverarbeitung, CLI und zugehörige Prüfungen. M2 ergänzte Retrieval, Offline-Auswertung und Referenzfragen. M3 nutzt `generation.py` mit einem einzelnen SDK-Generierungsaufruf und Quellenprüfung. M4 ergänzt den authentifizierungsfreien öffentlichen GitHub-Importer und Mehrprojekt-Suche. M5 vergleicht Wortsuche und BM25 auf demselben lokalen Mehrprojektbestand. M6 verbindet ausgewählte M4-Importe mit derselben M2/M3-Suche und Generierung. Ausführbare Befehle stehen zusammen mit ihrer Implementierung im README.
 
@@ -111,13 +114,25 @@ M5 (`--compare-search`) bleibt die historische gemeinsame Korpusauswertung und v
 
 Die Auswertung berichtet den Rang jedes erwarteten Belegs; Recall@3 umfasst nur beantwortbare Fragen. Unbeantwortbare Fragen haben keinen erwarteten Rang und Treffer werden separat gezählt. Treffer sind keine Antwortbelege und belegen keine Beantwortbarkeit. Der Datensatz umfasst zwei READMEs und elf Fragen, also keine repräsentative Qualitätsmessung. Die Ergebnisse sind 6/8 Recall@3 für beide Methoden. BM25 findet den bekannten Flask-Serverbeleg auf Rang 3 (overlap verfehlt ihn), verliert aber den HTTPX-Pythonversionsbeleg (overlap Rang 3). Die Gesamtzahl gleich guter Treffer bedeutet keinen allgemeinen Vorteil. M7 prüft Suchrang und nicht die inhaltliche Qualität einer Gemini-Antwort.
 
+## Lokale Weboberfläche (M8)
+
+`imported.py` ist die gemeinsame M6-Service-Schicht für CLI und Oberfläche. Sie prüft einen einzelnen Import, lädt die lokale Datei, chunked sie über `split_markdown`, sucht über `search_with_method` und ruft bei Bedarf `generate_answer` mit dem bereits vorhandenen Gemini-Client auf. Ohne Treffer wird kein Client erstellt. Der CLI-Antwortpfad und die Weboberfläche rufen dieselben Funktionen auf; die CLI hängt nicht von Streamlit ab.
+
+`app.py` ist nur der Streamlit-Einstieg; `web_app.py` rendert die Oberfläche. Streamlit ist eine optionale Projektgruppe (`pip install -e ".[ui]"`). Die Ausführung erfolgt mit `--server.address 127.0.0.1`. Die Importauswahl stammt ausschließlich aus `ImportStore`; die UI kann keine Repositories importieren und stellt keine GitHub-Anfrage.
+
+Repository, Suchmethode und Frage aktualisieren die Formulardarstellung. Zwei getrennte Submit-Buttons lösen lokal die Suche oder die Antworterzeugung aus. Ein normaler Streamlit-Neulauf, Eingabewechsel, das Aufklappen eines Chunks oder eine lokale Suche ruft kein Gemini auf. Beim Antworten erstellt die App erst den Suchlauf und ruft höchstens einmal `answer_imported_search` auf. Die Sitzung speichert Ergebnis und Fehler zusammen mit Frage, Repository, Suchmethode, README-Pfad, Commit und Blob-Hash. Weicht die aktuelle Auswahl davon ab, wird die alte Antwort verborgen. So kann sie nicht als Resultat der neuen Auswahl erscheinen.
+
+Dokument- und Antworttext gehen über Streamlits Klartextausgabe, nicht über unsicheres HTML. Quellenlinks werden aus den von `validate_import_record` bestätigten Metadaten und den Chunk-Originalzeilen erzeugt. Ein sicherer Generierungsfehler wird angezeigt, die Treffer bleiben darunter zur Prüfung sichtbar. Die feste M6-Meldung für `answerable=false` bleibt unverändert. Frage, Antwortlimit, Kontextlimit, Timeout, ausgeschaltete Wiederholungen und die bestehende Quellenprüfung bleiben in `generation.py` zentral.
+
+Die UI-Prüfung verwendet Streamlits `AppTest` mit lokalen Import-Fixtures und simuliertem Completion-Client. Sie prüft Klickaktionen, normale Reruns, Eingabeänderung, Repository-Kontext, unveränderte Linkherkunft und Fehleranzeige ohne Netzaufruf. Die M8-Dokumentation verlinkt auf die offizielle Streamlit-CLI-, Formular- und AppTest-Dokumentation.
+
 ## Verifikation
 
 M1/M2/M4/M5 bleiben durch Offline-Tests für Originalzeilen, Wortsuche, BM25, Recall@3, unbeantwortbare Fragen und simulierte GitHub-Importfehler abgedeckt. Gemini-Tests prüfen die RAG-Fälle Q01, Q05 und Q10 sowie ungültige Quellen. M6-Tests verwenden lokale Importdateien und simulierte Completion-Clients; sie prüfen Repository-Begrenzung, Links, korrupte Quelldaten, leere Treffer und Fehlerausgabe. Zusätzliche Gemini-Tests verwenden das echte installierte SDK mit einem HTTP-Transport im Speicher und gesperrten externen Socket-Verbindungen. Kein M6-Test führt einen Gemini- oder GitHub-Aufruf aus.
 
 Die historischen Offline-Suchmessungen bleiben Requests 7/8 Recall@3 sowie Flask/HTTPX 6/8 für beide Verfahren. Der Anbieterwechsel bewertet keine Verbesserung der Such- oder Antwortqualität. Ein echter Gemini-Aufruf wurde nicht ausgeführt. Modellzugang, tatsächlicher Tarif und echte Belegtreue werden nicht als unabhängig verifiziert dargestellt.
 
-Am 1. Dezember 2026 bestanden **49/49 Offline-Tests**, einschließlich sieben M6- und fünf M7-Tests. M7-Tests verwenden lokale Fixtures und einen simulierten Gemini-Client; der Vergleich selbst liest nur die vorhandenen, gepinnten Imports. Die M7-Auswertung ergab 6/8 Recall@3 für beide Methoden; M5 und Requests blieben bei 6/8 beziehungsweise 7/8. Tests und Auswertungen benötigen weder GitHub noch Gemini. Die manuelle M3-Antwort zu Requests Q01 und die drei manuell gemeldeten Flask-Fälle sind in README.md und PLAN.md dokumentiert; diese Beobachtungen werden nicht als allgemeine Qualitätsaussage behandelt.
+Am 1. Dezember 2026 bestanden **56/56 Offline-Tests**, einschließlich sieben M6-, fünf M7- und sieben M8-Tests. M7-Tests verwenden lokale Fixtures und einen simulierten Gemini-Client; der Vergleich selbst liest nur die vorhandenen, gepinnten Imports. M8s sieben Tests bestehen aus drei Service- und vier Streamlit-`AppTest`-Tests mit lokalem Fixture und Fake-Gemini. Geprüft sind lokale Suche ohne Modellclient, Antwort nur nach explizitem Klick, keine weiteren Aufrufe bei Reruns, Repository-Abgrenzung, Quellenlink, feste Nichtbeantwortbar-Meldung und sichtbare Passagen bei Generierungsfehlern. M7 ergab 6/8 Recall@3 für beide Methoden; M5 und Requests blieben bei 6/8 beziehungsweise 7/8. Ein Streamlit-Health-Aufruf an `127.0.0.1` antwortete `ok`. Die Computer-Use-Browserumgebung ließ sich nicht initialisieren, daher blieb die visuelle Browserprüfung offen. Es gab keinen echten Gemini- oder GitHub-Aufruf.
 
 ## Technische Referenzen
 

@@ -11,6 +11,10 @@ from .evaluation import (
     load_comparison_reference, load_m7_reference, load_questions, validate_comparison_corpus,
 )
 from .generation import GenerationError, GeminiClient, generate_answer
+from .imported import (
+    DEFAULT_IMPORTS, answer_imported_search, import_status, load_imported_document,
+    search_imported_document,
+)
 from .github_import import (
     GitHubClient, ImportError, ImportStore, fetch_readme, validate_import_record, validate_repository,
 )
@@ -22,16 +26,10 @@ DEFAULT_SOURCE = Path("data/documents/requests.source.json")
 DEFAULT_QUESTIONS = Path("data/evaluation/questions.json")
 DEFAULT_M5_QUESTIONS = Path("data/evaluation/m5_questions.json")
 DEFAULT_M7_QUESTIONS = Path("data/evaluation/m7_questions.json")
-DEFAULT_IMPORTS = Path("data/imports")
 
 
 def _import_status(record: dict) -> str:
-    if record.get("last_import_failed"):
-        seen = record.get("last_seen_commit")
-        if seen and seen != record["commit"]:
-            return f"VERALTET: Import fehlgeschlagen; GitHub-Commit {seen[:12]} ist neuer als die lokale Version."
-        return "Import fehlgeschlagen; Aktualität der lokalen Version ist unbekannt."
-    return "Stand beim Import aktuell; heutiger GitHub-Stand wurde nicht erneut geprüft."
+    return import_status(record)
 
 
 def _run_imported_search(question: str, repository: str | None, store: ImportStore,
@@ -79,26 +77,21 @@ def _show_imported_passages(hits, record: dict) -> None:
 
 def _run_imported_answer(question: str, repository: str, store: ImportStore,
                          max_chars: int, search_method: str = "overlap") -> int:
-    requested = validate_repository(repository)
-    record = store.record(requested)
-    if record is None:
-        raise ImportError(f"{requested} ist nicht importiert. Zuerst --import-repo verwenden.")
-    validate_import_record(record, requested)
-    text = store.load_text(record)
-    chunks = split_markdown(text, record["repository"], max_chars)
+    document = load_imported_document(repository, store, max_chars)
+    record = document.record
+    search_result = search_imported_document(document, question, search_method)
+    hits = search_result.hits
 
     print(f"Dokument: {record['repository']} | {record['path']} | Commit {record['commit']} | "
           f"Blob {record['blob_sha']}")
     print(f"Aktualität: {_import_status(record)}")
     print(f"Suchmethode: {search_method} (Wertung bestimmt den Rang, keine Antwortsicherheit).")
-    hits = search_with_method(question, chunks, search_method, limit=3)
     if not hits:
         print("Keine passenden Textstellen; kein Gemini-Aufruf.")
         return 0
 
     try:
-        client = GeminiClient.from_environment()
-        result = generate_answer(question, hits, client, record["source_url"])
+        result = answer_imported_search(search_result)
     except GenerationError as exc:
         print(f"Fehler: {exc}", file=sys.stderr)
         _show_imported_passages(hits, record)
