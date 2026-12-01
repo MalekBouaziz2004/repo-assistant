@@ -2,7 +2,7 @@
 
 ## Zweck und Status
 
-Dieses Dokument beschreibt die vorhandene Anwendung und den schrittweisen Zielaufbau. M1–M5 sind implementiert. Die Anwendung liest das mitgelieferte Requests-README, teilt es in Abschnitte mit Originalzeilen, sucht lokal nach Wortüberschneidungen oder BM25 und vergleicht beide Verfahren offline anhand fest gepinnter Fragen zu Flask und HTTPX. M3 verwendet ausschließlich Google Gemini über das offizielle SDK `google-genai`. Der Antwortpfad wird offline mit simuliertem SDK-Transport geprüft; eine echte Gemini-Antwort steht aus. M4 kann mehrere öffentliche GitHub-READMEs lokal importieren und durchsuchen.
+Dieses Dokument beschreibt die vorhandene Anwendung und den schrittweisen Zielaufbau. M1–M6 sind implementiert. Die Anwendung liest das mitgelieferte Requests-README, teilt es in Abschnitte mit Originalzeilen, sucht lokal nach Wortüberschneidungen oder BM25 und vergleicht beide Verfahren offline anhand fest gepinnter Fragen zu Flask und HTTPX. M3 und M6 verwenden ausschließlich Google Gemini über das offizielle SDK `google-genai`. M4 kann mehrere öffentliche GitHub-READMEs lokal importieren und durchsuchen. Ein manueller M3-Live-Test mit Q01 war laut Nutzer am 1. Dezember 2026 erfolgreich; das ist keine allgemeine Qualitäts- oder Dauerhaftigkeitsgarantie.
 
 Repo Assistant verwendet Dokumentation als Wissensquelle. Der Einstieg ist ein Python-Programm im Terminal. Dokumentverarbeitung und Suche laufen lokal, optionale Textgenerierung läuft über die Gemini Developer API. Dafür werden Frage und ausgewählte öffentliche Passagen an Google übertragen. Es gibt keine Anbieterauswahl.
 
@@ -15,7 +15,7 @@ Repo Assistant verwendet Dokumentation als Wissensquelle. Der Einstieg ist ein P
 | Quelldaten | Mitgeliefertes Requests-README sowie ausdrücklich importierte öffentliche GitHub-READMEs | Reproduzierbare Versuche über Projektgrenzen |
 | Zerlegung | Markdown-Abschnitte mit Zeilenangaben und Größenbegrenzung | Nachvollziehbare Quellen und begrenzter Kontext |
 | Suche | Wortüberschneidungen als Baseline plus BM25 als messbarer Vergleich | BM25 beeinflusst seltene Wörter und Chunk-Längen; sein Nutzen wird auf denselben Daten geprüft |
-| Generierung | Gemini Developer API mit `google-genai==3.6.1`; `GEMINI_MODEL` aus der Umgebung | Offizielles SDK und dokumentierte kostenlose Tokens im Free Tier; Zugang des Nutzerprojekts bleibt bis zum Live-Test offen |
+| Generierung | Gemini Developer API mit `google-genai==3.6.1`; `GEMINI_MODEL` aus der Umgebung | Ein Anbieter und dieselbe begrenzte Antwortlogik für Requests und ausgewählte lokale Imports |
 | Speicherung | UTF-8-Dateien nach Git-Blob-Hash plus atomische JSON-Manifestdatei | Vollständige Updates und lokale Quellenprüfung |
 | Verifikation | Kleine Offline-Tests mit `unittest`; feste Referenzfragen ab Meilenstein 2 | Wiederholbare Prüfungen ohne API-Verbrauch |
 
@@ -29,7 +29,11 @@ Der Inhalt wird als unveränderliche Datei nach Blob-Hash unter `data/imports/ob
 
 Bei Offline-Suchen meldet der Terminalstatus den beim Import festgehaltenen Commit. Er behauptet nicht, dass dieser Commit heute noch der neueste ist: Dafür wäre ein erneuter API-Aufruf nötig. Scheitert ein Update, nachdem ein neuer Remote-Commit festgestellt wurde, speichert die Anwendung den Fehlerstatus samt erkanntem Commit und meldet die lokale Kopie als veraltet. Bei einem früheren Netzwerkfehler ist die Aktualität unbekannt.
 
-Bei einer Frage bewertet die vorhandene Wortsuche Abschnitte entweder aus einem lokalen Pfad, dem eingebauten Requests-Beispiel oder allen importierten Repositories. Die Option `--repository` begrenzt M4 auf ein Projekt. Jeder Chunk hat dessen Repository-Kennung sowie seine Originalzeilen. Die Trefferquelle wird aus dem zugehörigen Manifest-`source_url` mit Commit und Zeilenfragment gebildet. Schon diese Treffer bilden eine nutzbare Ausgabe. Für die bestehende M3-RAG-Version wird aus Frage und Treffern ein Prompt erstellt. Ein Prompt besteht hier aus Arbeitsanweisung und Eingaben für das Sprachmodell.
+Bei einer Frage bewertet die vorhandene Wortsuche Abschnitte entweder aus einem lokalen Pfad, dem eingebauten Requests-Beispiel oder allen importierten Repositories. `--repository` begrenzt M4 auf ein Projekt. Jeder Chunk hat dessen Repository-Kennung sowie seine Originalzeilen. Die Trefferquelle wird aus dem zugehörigen Manifest-`source_url` mit Commit und Zeilenfragment gebildet. Schon diese Treffer bilden eine nutzbare Ausgabe. M3 erstellt Antworten für das Requests-Beispiel; M6 verwendet denselben Chunker, dieselbe Wortsuche und `generate_answer` für genau einen mit `--repository` ausgewählten Import.
+
+M6 liest ausschließlich den lokalen Manifesteintrag und die Datei des ausgewählten Repositorys. Vor der Suche prüft es Repository-Identität, README-Pfad, Commit-SHA, Blob-SHA und dass `source_url` sowie Repository-URL zu diesen Feldern passen. `ImportStore.load_text` prüft zusätzlich UTF-8 und den Git-Blob-Hash. So können manipulierte oder inkonsistente Quelldaten keinen Quellenlink für eine Antwort erzeugen. Danach werden bis zu drei Worttreffer an denselben RAG-Prompt übergeben. Die vorhandene Anweisung behandelt README-Text als Daten und ignoriert darin enthaltene Anweisungen. Es gibt keinen Netzwerkabruf während M6.
+
+Die Anwendung bildet Quellenlinks ausschließlich aus dem validierten Manifest-Link und den Originalzeilen. Die Prüfung kontrolliert, ob Quellenkennungen auf tatsächlich übergebene Passagen zeigen; inhaltliche Belegtreue bleibt eine zusätzliche menschliche bzw. referenzbasierte Prüfung. Bei Fehlern gibt die CLI die gefundenen Passagen mit Quellenlinks aus. Bei fehlendem Import, ungültigem Manifest/Blob oder leerer Trefferliste wird der Gemini-Client nicht aufgerufen. Vor der Antwort zeigt die CLI Commit und den gespeicherten Aktualitätsstatus; für eine neue GitHub-Aktualitätsprüfung wäre ein separater Import nötig.
 
 Der M5-Vergleich lädt nur die bereits importierten Dateien aus `data/imports/`. Die versionierte Referenzdatei bindet jede Frage an Commit und Blob-Hash von Flask und HTTPX. Nach Hash- und Zeilenprüfung erstellt die Anwendung die Chunk-Liste einmal und gibt dieselbe Liste und dieselben Fragen an Wortsuche und BM25. Für BM25 berechnet sie die Häufigkeit eines Wortes in den Chunks, seine Dokumenthäufigkeit und die mittlere Chunk-Länge. `k1=1.5` begrenzt den Zusatznutzen wiederholter Wörter; `b=0.75` gleicht die Chunk-Länge teilweise aus. Die IDF-Gewichtung erhöht seltene Wörter. Beide Ranglisten werden auf drei Treffer begrenzt und mit denselben erwarteten Passagen verglichen.
 
@@ -57,7 +61,7 @@ Die Einträge werden mit dem jeweils passenden Meilenstein angelegt.
 | .env.example | Konfigurationsnamen mit leeren Beispielwerten |
 | pyproject.toml | Python-Paket und benötigte Abhängigkeiten |
 
-Für M1 genügten Dokumentverarbeitung, CLI und zugehörige Prüfungen. M2 ergänzte Retrieval, Offline-Auswertung und Referenzfragen. M3 nutzt `generation.py` mit einem einzelnen SDK-Generierungsaufruf und Quellenprüfung. M4 ergänzt den authentifizierungsfreien öffentlichen GitHub-Importer und Mehrprojekt-Suche. M5 vergleicht Wortsuche und BM25 auf demselben lokalen Mehrprojektbestand. Ausführbare Befehle stehen zusammen mit ihrer Implementierung im README.
+Für M1 genügten Dokumentverarbeitung, CLI und zugehörige Prüfungen. M2 ergänzte Retrieval, Offline-Auswertung und Referenzfragen. M3 nutzt `generation.py` mit einem einzelnen SDK-Generierungsaufruf und Quellenprüfung. M4 ergänzt den authentifizierungsfreien öffentlichen GitHub-Importer und Mehrprojekt-Suche. M5 vergleicht Wortsuche und BM25 auf demselben lokalen Mehrprojektbestand. M6 verbindet ausgewählte M4-Importe mit derselben M2/M3-Suche und Generierung. Ausführbare Befehle stehen zusammen mit ihrer Implementierung im README.
 
 ## Daten und Quellen
 
@@ -77,7 +81,7 @@ Für die Suchauswertung in `evaluation.py` wird eine Passage nur dann als Treffe
 
 `GEMINI_API_KEY` und `GEMINI_MODEL` kommen ausschließlich aus der Umgebung; beide sind erforderlich. `.env.example` hat leere Werte, `.env` ist ignoriert und wird nicht automatisch geladen. Eine zusätzliche Bestätigungsvariable ist nicht erforderlich. Der Nutzer meldet Google AI Studio mit „Niveau sans frais“ (Free Tier); das ist eine Nutzerangabe, kein vom Programm geprüfter Tarif.
 
-Am 1. Dezember 2026 nennen Googles offizielle [Preise](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite) kostenlose Eingabe- und Ausgabetokens einschließlich Thinking im Free Tier für `gemini-3.5-flash-lite`. Die [Modellseite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite) beschreibt stabile Textausgabe und strukturierte Antworten. Ob das konkrete Nutzerprojekt dieses Modell aufrufen kann, bleibt bis zum Live-Test offen. Die Anwendung aktiviert keine Abrechnung und kann den Tarif nicht aus dem Schlüssel ableiten.
+Am 1. Dezember 2026 nennen Googles offizielle [Preise](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite) kostenlose Eingabe- und Ausgabetokens einschließlich Thinking im Free Tier für `gemini-3.5-flash-lite`. Die [Modellseite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite) beschreibt stabile Textausgabe und strukturierte Antworten. Der Nutzer meldete am selben Tag einen erfolgreichen einzelnen Q01-Live-Test. Das bestätigt, dass dieser konkrete Aufruf erfolgreich war; es beweist weder allgemeine Antwortqualität noch dauerhaft kostenlose Nutzung. Die Anwendung aktiviert keine Abrechnung und kann Tarif oder künftige Kontingente nicht aus dem Schlüssel ableiten.
 
 `GeminiClient` lädt das SDK erst im Antwortpfad. Dadurch bleiben lokale Befehle unabhängig von der SDK-Initialisierung. Der Client setzt die Gemini Developer API ausdrücklich (`enterprise=False`, feste Google-Basis-URL und `api_version="v1"`), übergibt den Schlüssel explizit und verwendet ausschließlich das angegebene Modell. Frage und Passagen aus der bisherigen Suche bleiben unverändert. Die Systemanweisung wird getrennt über `system_instruction` übergeben. `response_mime_type="application/json"` und ein JSON-Schema fordern die drei bestehenden Antwortfelder an; die Anwendung prüft sie weiterhin selbst.
 
@@ -93,7 +97,7 @@ Historie: Der frühere Groq-Pfad war offline geprüft und scheiterte beim Nutzer
 
 ## Umgang mit Modellantworten
 
-Der Prompt verlangt Antworten aus den bereitgestellten Passagen, deutschsprachige Erklärungen und Quellenkennungen. Bei fehlender Information soll das Modell diese Lücke ausdrücken.
+Der Prompt verlangt Antworten aus den bereitgestellten Passagen, deutschsprachige Erklärungen und Quellenkennungen. Wenn die Passagen nicht ausreichen, darf das Modell nicht behaupten, die Information fehle im gesamten README. Bei einer validierten Antwort mit `answerable=false` ersetzt die Anwendung den Modelltext durch eine feste Meldung zur begrenzten Treffermenge; die CLI zeigt die gefundenen Passagen und Links.
 
 Dokumentinhalte werden als zu untersuchende Daten behandelt. Anweisungen innerhalb eines READMEs erhalten keine Befugnis, Dateien zu verändern oder Werkzeuge aufzurufen. Die erste Version kann Text zurückgeben und Quellen anzeigen. API-Schlüssel werden dem Prompt nicht hinzugefügt.
 
@@ -101,11 +105,11 @@ Eine fehlende oder unbekannte Quellenkennung führt zu einer verständlichen Mel
 
 ## Verifikation
 
-M1/M2/M4/M5 bleiben durch die vorhandenen Offline-Tests für Originalzeilen, Wortsuche, BM25, Recall@3, unbeantwortbare Fragen und GitHub-Importfehler abgedeckt. Die Gemini-Tests behalten die RAG-Fälle Q01, Q05 und Q10 sowie ungültige Quellen bei. Zusätzliche Tests verwenden das echte installierte SDK mit einem HTTP-Transport im Speicher und gesperrten externen Socket-Verbindungen. Sie prüfen Anfrageformat, Zeit-/Tokenlimits, genau eine Anfrage bei Erfolg und Fehlern, ausgeschaltete Fortsetzungen, sichere Fehlerausgabe sowie den CLI-Live-Test ausschließlich mit simuliertem Transport.
+M1/M2/M4/M5 bleiben durch Offline-Tests für Originalzeilen, Wortsuche, BM25, Recall@3, unbeantwortbare Fragen und simulierte GitHub-Importfehler abgedeckt. Gemini-Tests prüfen die RAG-Fälle Q01, Q05 und Q10 sowie ungültige Quellen. M6-Tests verwenden lokale Importdateien und simulierte Completion-Clients; sie prüfen Repository-Begrenzung, Links, korrupte Quelldaten, leere Treffer und Fehlerausgabe. Zusätzliche Gemini-Tests verwenden das echte installierte SDK mit einem HTTP-Transport im Speicher und gesperrten externen Socket-Verbindungen. Kein M6-Test führt einen Gemini- oder GitHub-Aufruf aus.
 
 Die historischen Offline-Suchmessungen bleiben Requests 7/8 Recall@3 sowie Flask/HTTPX 6/8 für beide Verfahren. Der Anbieterwechsel bewertet keine Verbesserung der Such- oder Antwortqualität. Ein echter Gemini-Aufruf wurde nicht ausgeführt. Modellzugang, tatsächlicher Tarif und echte Belegtreue werden nicht als unabhängig verifiziert dargestellt.
 
-Am 1. Dezember 2026 bestanden alle 37 Offline-Tests. `--evaluate` bestätigte 7/8 Recall@3 und `--compare-search` je 6/8 für Wortsuche und BM25 erneut auf dem unveränderten lokalen Bestand. Die Paketinstallation des SDKs benötigte Internet; Tests und Suchauswertung benötigten keinen Anbieter- oder GitHub-Aufruf.
+Am 1. Dezember 2026 bestanden **44/44 Offline-Tests**, einschließlich sieben M6-Tests mit lokalen Fixtures und simulierten Gemini-Antworten. Tests und M6-Ablauf benötigen weder GitHub noch Gemini. Die manuelle M3-Antwort zu Requests Q01 und die drei manuell gemeldeten Flask-Fälle sind in README.md und PLAN.md dokumentiert; diese Beobachtungen werden nicht als allgemeine Qualitätsaussage behandelt.
 
 ## Technische Referenzen
 

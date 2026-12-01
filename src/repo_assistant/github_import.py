@@ -45,6 +45,35 @@ def source_url(repository: str, commit: str, readme_path: str) -> str:
     return f"https://github.com/{repository}/blob/{commit}/{encoded}"
 
 
+def validate_import_record(record: dict, repository: str) -> dict:
+    """Check the local provenance fields before they are used for an answer."""
+    requested = validate_repository(repository).casefold()
+    if not isinstance(record, dict):
+        raise ImportError("Importmetadaten sind beschädigt oder unvollständig.")
+    stored_repository = record.get("repository")
+    path = record.get("path")
+    commit = record.get("commit")
+    blob_sha = record.get("blob_sha")
+    if (not isinstance(stored_repository, str) or not REPOSITORY.fullmatch(stored_repository)
+            or stored_repository.casefold() != requested
+            or not isinstance(path, str) or not isinstance(commit, str) or not SHA.fullmatch(commit)
+            or not isinstance(blob_sha, str) or not SHA.fullmatch(blob_sha)
+            or not isinstance(record.get("source_url"), str)
+            or not isinstance(record.get("repository_url"), str)
+            or record.get("source_url") != source_url(stored_repository, commit, path)
+            or record.get("repository_url") != f"https://github.com/{stored_repository}"
+            or type(record.get("last_import_failed")) is not bool):
+        raise ImportError("Importmetadaten sind beschädigt oder unvollständig.")
+    try:
+        validate_readme_path(path)
+    except ImportError:
+        raise ImportError("Importmetadaten enthalten einen ungültigen README-Pfad.") from None
+    last_seen = record.get("last_seen_commit")
+    if not isinstance(last_seen, str) or not SHA.fullmatch(last_seen):
+        raise ImportError("Importmetadaten enthalten keinen gültigen Aktualitätsstand.")
+    return record
+
+
 class GitHubClient:
     """A small unauthenticated REST client; the transport is replaceable in tests."""
 

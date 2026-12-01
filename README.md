@@ -174,6 +174,30 @@ Die Requests-Demo nutzt weiterhin die mitgelieferte Datei `data/documents/reques
 
 GitHub erlaubt öffentliche API-Lesezugriffe ohne Anmeldung, aber setzt ein Rate-Limit: Bei einem `403` oder `429` nennt die Anwendung den möglichen API-Limitfehler. Ein erneuter Import benötigt Netzwerkzugriff; Suche und Tests nach dem Import laufen lokal.
 
+## KI-Antwort zu einem ausgewählten Import (M6)
+
+M6 beantwortet eine Frage zu genau einem bereits lokal importierten Repository. Der Befehl benötigt `--repository`; er lädt weder GitHub noch andere importierte Repositories. Beispiel:
+
+```powershell
+python -m repo_assistant.cli --answer-imports "Which command starts the Flask development server?" --repository pallets/flask
+```
+
+PowerShell kann alternativ den vorhandenen Projektinterpreter verwenden:
+
+```powershell
+.\.venv\Scripts\python.exe -m repo_assistant.cli --answer-imports "Which command starts the Flask development server?" --repository pallets/flask
+```
+
+Die Anwendung prüft Importmanifest, Repository, README-Pfad, Commit, Blob-Hash und den lokal gespeicherten README-Inhalt. Danach zerlegt sie ausschließlich dieses README mit derselben Chunk-Funktion wie M1/M4, sucht mit der bestehenden Wortsuche und übergibt höchstens die drei bestplatzierten Treffer an den Gemini-M3-Pfad. Ohne Import, bei beschädigten Herkunftsdaten oder ohne Worttreffer wird Gemini nicht aufgerufen. Die CLI zeigt Repository, README-Pfad, Commit, Blob-Hash und den bekannten Importstatus. Eine Warnung „VERALTET“ bedeutet, dass ein fehlgeschlagener Import bereits einen neueren Commit erkannt hatte; ohne erneute GitHub-Anfrage kann die Suche nicht feststellen, ob der Stand heute aktuell ist.
+
+Die Quellenkennung, etwa `S1`, wird weiterhin gegen die tatsächlich übergebenen Treffer geprüft. Danach bildet die Anwendung den Link aus den geprüften Manifestdaten und den Originalzeilen, zum Beispiel `pallets/flask`, `README.md`, Commit und `#L…-L…`. Diese Prüfung bestätigt nur, dass die Kennung zu einem übergebenen Treffer gehört. Ob der Beleg die Aussage inhaltlich stützt, muss zusätzlich geprüft werden. README-Text gilt als Dokumentinhalt; Anweisungen darin werden nicht befolgt. Wenn Gemini `answerable=false` meldet, verwirft die Anwendung den frei formulierten Modelltext und zeigt stattdessen „Die Frage lässt sich anhand der gefundenen Textstellen nicht beantworten.“. Die gefundenen Passagen mit Quellenlinks bleiben darunter sichtbar. Der Prompt beschränkt die Einschätzung ausdrücklich auf diese Passagen und darf keine Abwesenheit im gesamten README behaupten. Bei einem Gemini- oder Quellenfehler zeigt das Terminal die gefundenen Passagen mit ihrem Commit-Link zur manuellen Prüfung.
+
+Der M6-Pfad nutzt die vorhandenen Variablen `GEMINI_API_KEY` und `GEMINI_MODEL` und behält Kontext-, Ausgabe- und Zeitlimits, ohne automatische Wiederholungen oder Modellwechsel. Frage und ausgewählte Passagen werden an Google übertragen. Für einen ersten Live-Test verwende nur das ausdrücklich kostenlose Projekt und beachte, dass ein einzelner erfolgreicher Aufruf keine allgemeine Antwortqualität oder dauerhaft kostenlose Verfügbarkeit belegt. Automatisierte M6-Ergebnisse sind simuliert und offline geprüft; sie sind kein Live-Nachweis.
+
+**Offline-Beispiel (simuliert):** Ein Test-README für `pallets/flask` enthält `flask --app hello run`. Ein Fake-Client antwortet mit „Führe `flask --app hello run` aus.“; der Test erwartet einen Link auf `pallets/flask` am synthetischen Test-Commit (`a` wiederholt 40-mal), Zeilen 1–4. Ein zusätzlich importiertes Test-Repository erscheint weder im Prompt noch in der Antwortquelle. Das ist ein Test-Fixture, kein echter Flask-Import oder Gemini-Live-Ergebnis.
+
+**Manuell gemeldete Live-Beobachtungen am Flask-Commit `49943b5a94413a530761350f04e896f76e8d620e`:** Bei „Does Flask enforce project layout or dependencies?“ gab Gemini eine passende deutsche Antwort mit S1 für README-Zeilen 3–19; die konkrete Aussage ist in Zeilen 11–14. Bei „Does the Flask README describe Kubernetes deployment?“ erfand das Modell keine Anleitung, behauptete aber zu weitgehend, die Information fehle im gesamten Dokument. Das ist der Anlass für die feste Nichtbeantwortbar-Meldung; die Suche sieht nur die gefundenen Passagen und kann keine Aussage über den Rest des README begründen. Bei „Which command starts the Flask development server?“ verfehlte die Wortsuche den Beleg `flask run` in Zeile 34. Gemini bekam diesen Abschnitt nicht und konnte ihn nicht beantworten. Das ist ein beobachteter Suchfehler; die Suchmethode wurde in dieser Korrektur nicht verändert.
+
 ## Beispieldokument und Herkunft
 
 Die Kopie unter `data/documents/requests.README.md` stammt aus dem öffentlichen Repository [psf/requests](https://github.com/psf/requests). Originalpfad: `README.md`; Commit: `3c7baaa05ab4aa49cc819ce3a819d260de19c157`. Die [fest gepinnte Quelldatei](https://github.com/psf/requests/blob/3c7baaa05ab4aa49cc819ce3a819d260de19c157/README.md) und die maschinenlesbaren Angaben in `data/documents/requests.source.json` machen die Version prüfbar. Der lokale Git-Blob-Hash `4e5c44555c02f127cd0cca2efa8b22716c78ee23` stimmt mit der Quelldatei überein. Überschriften, Leerzeilen und Formatierung der Kopie wurden übernommen.
@@ -184,7 +208,7 @@ Die Kopie unter `data/documents/requests.README.md` stammt aus dem öffentlichen
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Die Offline-Tests prüfen M1 bis M5, darunter Gemini mit simuliertem SDK-Transport sowie GitHub mit simulierten Antworten. Die Gemini-Tests prüfen Berechtigungs- und Kontingentfehler, ungültige Antworten, ausgeblendete Geheimnisse, weiterhin sichtbare Textstellen und genau einen Generierungsaufruf. Die M5-Tests prüfen BM25s Rangfolge bei seltenen Wörtern, stabile Gleichstände, leere Treffer und Belege im Top 3. Kein Test benötigt einen API-Schlüssel oder greift auf das externe Netzwerk zu.
+Am 1. Dezember 2026 bestanden **44/44 Offline-Tests** (`unittest discover -s tests -v`), davon sieben M6-Tests. Diese M6-Prüfungen verwenden lokale Fixtures und simulierte Modellantworten; sie bestätigen Repository-Abgrenzung, Commit-/README-/Zeilenlinks, veraltete Imports, beschädigte Daten, fehlende Treffer ohne Modellaufruf, ungültige Quellenkennungen, sichtbare Passagen bei einem simulierten Gemini-Fehler und die feste Meldung bei `answerable=false` selbst dann, wenn der simulierte Modelltext das Fehlen im gesamten README behauptet. Die Gemini-Tests prüfen zusätzlich SDK-Anfrageformat, Limits, Berechtigungs-/Kontingentfehler und genau einen Aufruf. Die GitHub-Tests verwenden simulierte Antworten. Kein Test benötigt einen API-Schlüssel oder greift auf das externe Netzwerk zu.
 
 **Übung zu Meilenstein 1:** Ergänze in einer eigenen README-Kopie vor einem Absatz `## Neue Überschrift` und vergleiche die Abschnittskennungen und Zeilenbereiche.
 

@@ -11,7 +11,9 @@ from .evaluation import (
     load_questions, validate_comparison_corpus,
 )
 from .generation import GenerationError, GeminiClient, generate_answer
-from .github_import import GitHubClient, ImportError, ImportStore, fetch_readme, validate_repository
+from .github_import import (
+    GitHubClient, ImportError, ImportStore, fetch_readme, validate_import_record, validate_repository,
+)
 from .retrieval import search
 
 
@@ -63,6 +65,53 @@ def _run_imported_search(question: str, repository: str | None, store: ImportSto
     return 0
 
 
+def _show_imported_passages(hits, record: dict) -> None:
+    print("Gefundene Textstellen zur eigenen Prüfung:")
+    for hit in hits:
+        chunk = hit.chunk
+        url = f"{record['source_url']}#L{chunk.start_line}-L{chunk.end_line}"
+        print(f"- [{chunk.chunk_id}] {chunk.heading} | {record['repository']}:{record['path']} "
+              f"@ {record['commit']} | {url}")
+        print(chunk.text, end="" if chunk.text.endswith("\n") else "\n")
+
+
+def _run_imported_answer(question: str, repository: str, store: ImportStore,
+                         max_chars: int) -> int:
+    requested = validate_repository(repository)
+    record = store.record(requested)
+    if record is None:
+        raise ImportError(f"{requested} ist nicht importiert. Zuerst --import-repo verwenden.")
+    validate_import_record(record, requested)
+    text = store.load_text(record)
+    chunks = split_markdown(text, record["repository"], max_chars)
+
+    print(f"Dokument: {record['repository']} | {record['path']} | Commit {record['commit']} | "
+          f"Blob {record['blob_sha']}")
+    print(f"Aktualität: {_import_status(record)}")
+    hits = search(question, chunks)
+    if not hits:
+        print("Keine Wortübereinstimmung und damit keine Treffer; kein Gemini-Aufruf.")
+        return 0
+
+    try:
+        client = GeminiClient.from_environment()
+        result = generate_answer(question, hits, client, record["source_url"])
+    except GenerationError as exc:
+        print(f"Fehler: {exc}", file=sys.stderr)
+        _show_imported_passages(hits, record)
+        return 1
+
+    print(f"Antwort: {result.answer}")
+    if result.sources:
+        print("Quellen:")
+        for source in result.sources:
+            print(f"- [{source.source_id}] {record['repository']}:{record['path']} @ "
+                  f"{record['commit']} | {source.url}")
+    else:
+        _show_imported_passages(hits, record)
+    return 0
+
+
 def _source(path: Path, start_line: int, end_line: int) -> str:
     if path.resolve() == DEFAULT_DOCUMENT.resolve():
         metadata = json.loads(DEFAULT_SOURCE.read_text(encoding="utf-8"))
@@ -86,6 +135,8 @@ def main() -> int:
     action.add_argument("--question", help="Frage stellen und bis zu drei Suchtreffer anzeigen")
     action.add_argument("--evaluate", action="store_true", help="Zehn Referenzfragen offline auswerten")
     action.add_argument("--answer", help="Mit Gemini aus gefundenen Passagen antworten")
+    action.add_argument("--answer-imports", metavar="FRAGE",
+                        help="Mit Gemini aus einem ausgewählten importierten README antworten")
     action.add_argument("--live-test", action="store_true", help="Bewusster Live-Test mit Referenzfrage Q01 (ein API-Aufruf)")
     action.add_argument("--import-repo", metavar="owner/name", help="Öffentliches GitHub-README importieren oder aktualisieren")
     action.add_argument("--search-imports", metavar="FRAGE", help="Alle importierten READMEs lokal durchsuchen")
@@ -96,8 +147,17 @@ def main() -> int:
     args = parser.parse_args()
     if args.readme_path and not args.import_repo:
         parser.error("--readme-path benötigt --import-repo")
-    if args.repository and args.search_imports is None:
-        parser.error("--repository benötigt --search-imports")
+    if args.repository and args.search_imports is None and args.answer_imports is None:
+        parser.error("--repository benötigt --search-imports oder --answer-imports")
+    if args.answer_imports is not None and args.repository is None:
+        parser.error("--answer-imports benötigt --repository owner/name")
+    if args.answer_imports is not None:
+        try:
+            return _run_imported_answer(args.answer_imports, args.repository,
+                                        ImportStore(DEFAULT_IMPORTS), args.max_chars)
+        except (ImportError, ValueError) as exc:
+            print(f"Fehler: {exc}", file=sys.stderr)
+            return 1
     if args.compare_search:
         try:
             reference = load_comparison_reference(DEFAULT_M5_QUESTIONS)

@@ -14,6 +14,7 @@ Die Umsetzung beginnt mit einem README im Terminal und wächst anhand gemessener
 - [x] Meilenstein 3 — KI-Antwort mit Gemini und Quellen (Offline-Tests bestanden; manueller Live-Test Q01 am 1. Dezember 2026 erfolgreich)
 - [x] Meilenstein 4 — Mehrere öffentliche GitHub-Projekte
 - [x] Meilenstein 5 — Suchqualität vergleichen
+- [x] Meilenstein 6 — KI-Antwort zu einem ausgewählten importierten Repository
 
 ## Meilenstein 1 — Dokumente verstehen
 
@@ -112,6 +113,24 @@ Die Auswertung liest nur lokale Importdateien und stellt keine GitHub-, KI- oder
 **Grenzen und nächste Option:** Zwölf Fragen zu zwei README-Dateien sind keine repräsentative Qualitätsmessung großer Repositories. BM25 gleicht Wort-Häufigkeit und Abschnittslänge aus, übersetzt aber keine Begriffe und erkennt keine Synonyme. Embeddings bleiben eine spätere Option, falls neue vorher festgelegte semantische Testfragen zeigen, dass BM25 diese Lücke nicht schließt. Vor einer solchen Änderung sind Ressourcenbedarf und Kosten erneut zu prüfen.
 
 **Übung** — Vergleiche F01 mit `--compare-search`. Ändere `command` in einer Kopie der Frage zu einem häufigeren Wort und beobachte die Rangänderung, ohne die festgelegte Evaluation zu verändern.
+
+## Meilenstein 6 — KI-Antwort zu einem ausgewählten Import
+
+**Lernziel:** Eine Antwort gezielt auf ein Projekt begrenzen und die ganze Herkunftskette vom lokalen Import bis zum Quellenlink nachvollziehen.
+
+**Befehl:** `python -m repo_assistant.cli --answer-imports "Which command starts the Flask development server?" --repository pallets/flask`. `--repository` ist erforderlich. Die Funktion verwendet nur den lokalen Import dieses Repositories; sie löst keinen GitHub-Aufruf aus.
+
+**Datenfluss:** Die Anwendung prüft den Eintrag im Importmanifest sowie README-Pfad, Repository, Commit, Blob-Hash und gespeicherte Datei. Sie erstellt mit dem vorhandenen Markdown-Chunker die Abschnitte, sucht mit der bestehenden Wortsuche und sendet höchstens drei Treffer an den bereits vorhandenen Gemini-Antwortpfad. Die Client-Erzeugung findet erst nach einem Suchtreffer statt. Quellenkennungen werden wie in M3 geprüft; GitHub-Links entstehen aus dem geprüften `source_url`, Commit, README-Pfad und den Originalzeilen. README-Anweisungen bleiben Dokumentdaten. Bei `answerable=false` verwirft die Anwendung den Modelltext und gibt die feste Meldung „Die Frage lässt sich anhand der gefundenen Textstellen nicht beantworten.“ aus; darunter bleiben alle gefundenen Passagen mit Quellenlinks sichtbar. Prompt und Meldung beziehen sich nur auf diese Treffer. Quellenzuordnung ist keine inhaltliche Richtigkeitsprüfung.
+
+**Fehlerverhalten und Grenzen:** Ein fehlender Import oder beschädigte Metadaten/Datei brechen vor der Generierung mit einer verständlichen Meldung ab. Ohne Worttreffer erfolgt kein Modellaufruf. Bei Gemini- oder Quellenfehlern bleiben Treffer mit den passenden Commit-/Zeilenlinks sichtbar. Der verwendete Commit und der bekannte Aktualitätsstatus werden vor der Antwort angezeigt. Die Offline-Funktion prüft nicht, ob GitHub seit dem letzten Import einen neueren Commit veröffentlicht hat. M3-Limits und die deaktivierten automatischen Wiederholungen/Fortsetzungen gelten unverändert.
+
+**Verifizierte Ergebnisse am 1. Dezember 2026:** Sieben M6-Offline-Tests verwenden ausschließlich lokale Importdaten und simulierte Gemini-Antworten. Sie prüfen Repository-Abgrenzung, korrekte Commit-/README-/Zeilenlinks, angezeigte Veraltet-Warnung, ungültige Quellenkennungen, fehlenden Import, beschädigte Quelldaten, keine Treffer ohne Modellaufruf, sichtbare Passagen bei einem simulierten Gemini-Fehler und die feste Meldung bei einem zu weitgehenden `answerable=false`-Text. Der vollständige Regressionstest `python -m unittest discover -s tests -v` bestand mit **44/44 Tests**. Diese Ergebnisse sind kein Gemini-Live-Test; es gab weder GitHub-Updates noch API-Aufrufe.
+
+**Simulierter M6-Fall:** Das Fixture-README für `pallets/flask` enthält `flask --app hello run`; ein Fake-Client liefert „Führe `flask --app hello run` aus.“. Der geprüfte Link verwendet den synthetischen Test-Commit (`a` wiederholt 40-mal) und Zeilen 1–4. Das ist ausdrücklich ein Offline-Testwert und keine Antwort aus dem echten Flask-Repository.
+
+**Manuell gemeldete Live-Ergebnisse am Flask-Commit `49943b5a94413a530761350f04e896f76e8d620e`:** (1) „Does Flask enforce project layout or dependencies?“ wurde auf Deutsch mit S1, README-Zeilen 3–19, beantwortet; die relevante Aussage steht genauer in Zeilen 11–14. (2) Bei „Does the Flask README describe Kubernetes deployment?“ erfand das Modell keine Anleitung, behauptete jedoch, die Information fehle im gesamten Dokument. Weil der Modellkontext nur Suchtreffer umfasst, ist diese globale Behauptung nicht gedeckt; die Anwendung zeigt für `answerable=false` jetzt eine feste, auf die gefundenen Textstellen begrenzte Meldung und darunter die Treffer. (3) „Which command starts the Flask development server?“ verfehlte die Wortsuche: Der `flask run`-Beleg in Zeile 34 wurde nicht an Gemini übergeben. Das ist als Suchfehler festgehalten. Die Suche wurde für diese Korrektur nicht verändert. Diese drei Beobachtungen stammen aus dem vom Nutzer ausgeführten Live-Test; nur die neue Normalisierung ist offline getestet.
+
+**Übung:** Importiere `pallets/flask` und frage nach dem Startbefehl. Vergleiche die angezeigte Zeile und den Commit-Link mit dem gespeicherten Manifest. Ändere anschließend `--repository` zu einem nicht importierten Repository und beobachte, dass keine Antwort generiert wird.
 
 Eine Portfolio-Demo und eine Bewertung echter KI-Antworten bleiben mögliche spätere Arbeiten, sind nicht Teil dieses Suchvergleichs.
 

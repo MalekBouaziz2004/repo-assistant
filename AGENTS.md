@@ -4,7 +4,7 @@
 
 Malek ist Informatikstudent mit Erfahrung in C++, Java und Webentwicklung. Er nutzt KI im Alltag und möchte die Grundlagen von KI und generativer KI durch eigene Projekte verstehen. Codex unterstützt die Implementierung und erklärt die Entscheidungen verständlich auf Deutsch.
 
-Repo Assistant verarbeitet das mitgelieferte Requests-README und ausdrücklich importierte öffentliche GitHub-READMEs. Die bestehende Wortsuche findet passende Abschnitte mit überprüfbaren Quellenlinks; M5 vergleicht sie offline mit BM25. Für das Requests-Beispiel erzeugt der M3-Pfad ausschließlich über Google Gemini eine Antwort; eine Anbieterauswahl ist nicht vorgesehen. M4- und M5-Suchen bleiben lokal und benötigen keine KI.
+Repo Assistant verarbeitet das mitgelieferte Requests-README und ausdrücklich importierte öffentliche GitHub-READMEs. Die bestehende Wortsuche findet passende Abschnitte mit überprüfbaren Quellenlinks; M5 vergleicht sie offline mit BM25. M3 beantwortet Fragen zum Requests-Beispiel; M6 kann Antworten zu einem ausdrücklich ausgewählten lokalen Repository-Import mit derselben Suche und ausschließlich über Google Gemini erzeugen. Eine Anbieterauswahl ist nicht vorgesehen. Import, Chunking und Suche bleiben lokal.
 
 Ein aktuelles Beispiel ist „How do I install Requests with pip?“: Die Suche findet den Installationsabschnitt und übergibt ihn mit einer Quellenkennung an die Generierung. Die Mehr-Repository-Suche ist in M4 implementiert.
 
@@ -12,16 +12,16 @@ Ein aktuelles Beispiel ist „How do I install Requests with pip?“: Die Suche 
 
 - Das Projektbudget beträgt 0 Euro. Verwende kostenlose Software und nur nachweislich kostenlose API-Nutzung. Kostenpflichtige Infrastruktur, Guthabenkäufe und automatische Wechsel zu bezahlten Angeboten brauchen einen neuen ausdrücklichen Nutzerauftrag.
 - Der Laptop eignet sich laut Nutzer nicht für ein lokales Sprachmodell. Die Textgenerierung erfolgt über eine gehostete API. Die Anwendung und die erste Dokumentsuche laufen auf dem Laptop.
-- Google Gemini ist der einzige Anbieter der Antwortgenerierung. Verwende das offizielle Python-SDK `google-genai==3.6.1` und `GEMINI_API_KEY`/`GEMINI_MODEL` aus der Umgebung. Am 1. Dezember 2026 weisen Googles offizielle Preise für `gemini-3.5-flash-lite` kostenlose Eingabe- und Ausgabetokens im Free Tier aus. Der Nutzer meldet in AI Studio „Niveau sans frais“. Die Modellverfügbarkeit seines Projekts bleibt bis zum ersten Live-Test unbestätigt. Es gibt keine zusätzliche Bestätigungsvariable, keine automatischen Wiederholungen, Fortsetzungen oder Modellwechsel.
+- Google Gemini ist der einzige Anbieter der Antwortgenerierung. Verwende das offizielle Python-SDK `google-genai==3.6.1` und `GEMINI_API_KEY`/`GEMINI_MODEL` aus der Umgebung. Am 1. Dezember 2026 weisen Googles offizielle Preise für `gemini-3.5-flash-lite` kostenlose Eingabe- und Ausgabetokens im Free Tier aus. Der Nutzer meldete in AI Studio „Niveau sans frais“ und einen erfolgreichen einzelnen Q01-Live-Test am selben Tag. Dieser Einzelfall belegt keine allgemeine Antwortqualität oder dauerhaft kostenlose Verfügbarkeit. Es gibt keine zusätzliche Bestätigungsvariable, keine automatischen Wiederholungen, Fortsetzungen oder Modellwechsel.
 - Modellname und API-Schlüssel kommen aus Umgebungsvariablen. Halte Schlüssel aus Git, Terminalausgaben, Testdaten und Fehlermeldungen heraus.
 - Die erste Version arbeitet mit öffentlichen Projektdokumenten. Beim Generieren werden Frage und ausgewählte Textstellen an den API-Anbieter übertragen.
 - Open Source und kostenlose API-Nutzung sind unterschiedliche Eigenschaften. Dokumentiere Anbieter und Modell separat und behaupte keine unbegrenzte oder dauerhaft garantierte Gratisnutzung.
 
 ## Stand und Einstieg
 
-Stand am 1. Dezember 2026 sind M1 bis M5 implementiert. Alle 37 Offline-Tests bestanden nach dem Wechsel zu Gemini. Die erneut ausgeführten lokalen Auswertungen bestätigten Requests Recall@3 7/8 sowie Flask/HTTPX Wortsuche und BM25 jeweils 6/8 im dokumentierten Fragenbestand. Der frühere Groq-Pfad scheiterte beim Nutzer mit HTTP 403 und ist vollständig durch Gemini ersetzt. Die Gemini-Tests verwenden simulierten HTTP-Transport am echten SDK; es gab keinen echten Gemini-Aufruf. Modellzugang und echte Belegtreue bleiben offen.
+Stand am 1. Dezember 2026 sind M1 bis M6 implementiert. Alle 44 Offline-Tests bestanden, darunter sieben M6-Tests mit simulierten Modellantworten. Die lokalen Auswertungen bestätigten Requests Recall@3 7/8 sowie Flask/HTTPX Wortsuche und BM25 jeweils 6/8. Der frühere Groq-Pfad scheiterte beim Nutzer mit HTTP 403 und ist vollständig durch Gemini ersetzt. Ein manueller Gemini-Live-Test für Requests Q01 war erfolgreich; die drei manuell gemeldeten Flask-Fälle und der Suchfehler stehen in README.md und PLAN.md. Die Einzelfälle belegen keine allgemeine Belegtreue oder dauerhaft kostenlose Verfügbarkeit.
 
-Lies vor einer Implementierung [ARCHITECTURE.md](ARCHITECTURE.md) und [PLAN.md](PLAN.md). Ein Nutzerauftrag zur Planung allein beauftragt keine Implementierung. Der nächste Live-Schritt ist ein bewusst vom Nutzer gestarteter Gemini-Test mit seinem Free-Tier-Projekt nach den sicheren PowerShell-Schritten im README. Verlange keinen Schlüssel im Chat und aktiviere keine Abrechnung.
+Lies vor einer Implementierung [ARCHITECTURE.md](ARCHITECTURE.md) und [PLAN.md](PLAN.md). Ein Nutzerauftrag zur Planung allein beauftragt keine Implementierung. Für weitere Live-Prüfungen muss der Nutzer sie bewusst starten; verlange keinen Schlüssel im Chat und aktiviere keine Abrechnung. M6-Tests und Dokumentationsbeispiele dürfen keine echten Gemini- oder GitHub-Aufrufe auslösen.
 
 Prüfe bei späteren Arbeiten zuerst den tatsächlichen Code und den Plan. Vermerke abgeschlossene Meilensteine und überprüfbare Ergebnisse in PLAN.md. Trenne dabei bestehende Funktionen und geplante Erweiterungen deutlich.
 
@@ -41,7 +41,7 @@ Verwende übersichtliche Python-Module und kleine Funktionen. Beginne mit Standa
 
 Die Architektur beschreibt einen schrittweisen Zielaufbau. Lege Module erst an, wenn sie verwendet werden. Die Baseline-Suche zählt nachvollziehbare Wortübereinstimmungen; BM25 ist als gemessene Vergleichsmethode vorhanden. Embeddings und Vektorsuche werden erst anhand einer verbleibenden semantischen Schwäche untersucht.
 
-Prüfe konkrete Fehlerfälle mit kleinen, aussagekräftigen Tests. Automatisierte Tests laufen ohne API-Schlüssel und ohne externe Netzwerkaufrufe; GitHub-Antworten werden simuliert. Ein bewusst gestarteter CLI-Import darf öffentliche GitHub-Daten ohne Anmeldung abrufen. Der separate M3-Live-Test nutzt Gemini und darf höchstens einen Generierungsaufruf senden. Ein API-Schlüssel beweist keinen Tarif; das Budget bleibt 0 Euro. Automatische SDK-Wiederholungen, Fortsetzungen und Funktionsaufrufe müssen deaktiviert bleiben.
+Prüfe konkrete Fehlerfälle mit kleinen, aussagekräftigen Tests. Automatisierte Tests laufen ohne API-Schlüssel und ohne externe Netzwerkaufrufe; GitHub-Antworten sowie M6-Modellantworten werden simuliert. Ein bewusst gestarteter CLI-Import darf öffentliche GitHub-Daten ohne Anmeldung abrufen. M3/M6-Antwortpfade verwenden Gemini, und jeder separate Antwortbefehl darf höchstens einen Generierungsaufruf senden. Ein API-Schlüssel beweist keinen Tarif; das Budget bleibt 0 Euro. Automatische SDK-Wiederholungen, Fortsetzungen und Funktionsaufrufe müssen deaktiviert bleiben.
 
 ## Fertigstellung eines Implementierungsauftrags
 

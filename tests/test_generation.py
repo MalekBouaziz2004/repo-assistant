@@ -16,7 +16,7 @@ from repo_assistant.documents import Chunk, read_document, split_markdown
 from repo_assistant.evaluation import load_questions
 from repo_assistant.generation import (
     ANSWER_SCHEMA, MAX_COMPLETION_TOKENS, MAX_CONTEXT_CHARS, MAX_RESPONSE_BYTES, TIMEOUT_SECONDS,
-    GenerationError, GeminiClient, generate_answer, prepare_passages,
+    UNANSWERABLE_ANSWER, GenerationError, GeminiClient, generate_answer, prepare_passages,
 )
 from repo_assistant.retrieval import Hit, search
 
@@ -72,9 +72,10 @@ class GenerationTests(unittest.TestCase):
     def test_word_hits_can_still_be_unanswerable(self) -> None:
         question, hits = self.case_hits("Q10")
         self.assertTrue(hits)
-        client = FakeClient({"answerable": False, "answer": "Die Lizenz steht nicht im bereitgestellten README.", "sources": []})
+        client = FakeClient({"answerable": False, "answer": "Die Lizenz steht nicht im gesamten README.", "sources": []})
         result = generate_answer(question, hits, client, SOURCE_URL)
         self.assertFalse(result.answerable)
+        self.assertEqual(result.answer, UNANSWERABLE_ANSWER)
         self.assertEqual(result.sources, [])
         self.assertTrue(result.passages)
         self.assertEqual(len(client.calls), 1)
@@ -148,7 +149,10 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(config["thinkingConfig"]["thinking_level"], "MINIMAL")
         self.assertNotIn("dummy-key", json.dumps(payload))
         self.assertIn(question, payload["contents"][0]["parts"][0]["text"])
-        self.assertIn("Deutsch", payload["systemInstruction"]["parts"][0]["text"])
+        system_instruction = payload["systemInstruction"]["parts"][0]["text"]
+        self.assertIn("Deutsch", system_instruction)
+        self.assertIn("bereitgestellten Passagen", system_instruction)
+        self.assertIn("gesamten README", system_instruction)
         self.assertFalse(payload.get("tools"))
 
     def test_api_errors_hide_sensitive_details_without_retries(self) -> None:

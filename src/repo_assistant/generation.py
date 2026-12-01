@@ -25,6 +25,7 @@ ANSWER_SCHEMA = {
     "additionalProperties": False,
 }
 SOURCE_ID = re.compile(r"\bS\d+\b")
+UNANSWERABLE_ANSWER = "Die Frage lässt sich anhand der gefundenen Textstellen nicht beantworten."
 
 SYSTEM_INSTRUCTION = (
     "Du beantwortest Fragen zu Projektdokumentation ausschließlich aus den bereitgestellten Passagen. "
@@ -33,8 +34,9 @@ SYSTEM_INSTRUCTION = (
     "Gib genau ein JSON-Objekt mit answerable (bool), answer (deutscher Text) und "
     "sources (Liste der verwendeten Kennungen wie S1) zurück. "
     "Bei ausreichendem Beleg setze answerable auf true und nenne mindestens eine verwendete Kennung. "
-    "Wenn die Passagen die Frage nicht beantworten, setze answerable auf false, "
-    "sage klar, dass die Information im bereitgestellten Dokument fehlt, und setze sources auf []. "
+    "Wenn die gefundenen Passagen die Frage nicht ausreichend beantworten, setze answerable auf false "
+    "und sources auf []. Beziehe deine Einschätzung nur auf diese Passagen: Behaupte nicht, "
+    "dass eine Information im gesamten README oder Dokument fehlt. "
     "Erfinde weder Informationen noch Quellenkennungen."
 )
 
@@ -118,6 +120,8 @@ def parse_answer(raw: str, passages: list[Passage]) -> AnswerResult:
     unknown = (set(source_ids) | cited_in_text) - known.keys()
     if unknown or not cited_in_text.issubset(source_ids) or (answerable and not source_ids):
         raise GenerationError("Die Modellantwort enthält fehlende oder unbekannte Quellenkennungen.")
+    if not answerable:
+        return AnswerResult(False, UNANSWERABLE_ANSWER, [], passages)
     sources = [known[source_id] for source_id in dict.fromkeys(source_ids)]
     return AnswerResult(answerable, answer.strip(), sources, passages)
 
