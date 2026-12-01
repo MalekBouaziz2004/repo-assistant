@@ -14,7 +14,7 @@ from repo_assistant import cli
 from repo_assistant.documents import Chunk, read_document, split_markdown
 from repo_assistant.evaluation import load_questions
 from repo_assistant.generation import (
-    API_URL, MAX_COMPLETION_TOKENS, MAX_CONTEXT_CHARS, TIMEOUT_SECONDS,
+    API_URL, MAX_COMPLETION_TOKENS, MAX_CONTEXT_CHARS, MAX_ERROR_BYTES, TIMEOUT_SECONDS,
     GenerationError, GroqClient, generate_answer, prepare_passages,
 )
 from repo_assistant.retrieval import Hit, search
@@ -142,6 +142,105 @@ class GenerationTests(unittest.TestCase):
             return io.BytesIO(json.dumps(response).encode("utf-8"))
         with self.assertRaisesRegex(GenerationError, "Längenlimit"):
             GroqClient("dummy-key", "openai/gpt-oss-20b", transport).complete([])
+
+    def test_http_permission_details_distinguish_organization_and_project(self) -> None:
+        for code, hint in [
+            ("model_permission_blocked_org", "Die Organisation sperrt dieses Modell."),
+            ("model_permission_blocked_project", "Das Projekt sperrt dieses Modell."),
+        ]:
+            with self.subTest(code=code):
+                body = io.BytesIO(json.dumps({"error": {
+                    "code": code, "type": "permissions_error", "message": "secret-provider-message",
+                }, "headers": {"Authorization": "secret-header"}}).encode())
+                failure = error.HTTPError(API_URL, 403, "secret-reason", {"X-Secret": "secret-header"}, body)
+                with patch("repo_assistant.generation.request.urlopen", side_effect=failure) as transport:
+                    with self.assertRaises(GenerationError) as raised:
+                        GroqClient("dummy-key", "configured-model").complete([])
+                message = str(raised.exception)
+                self.assertIn(f"HTTP 403; Fehlercode: {code}", message)
+                self.assertIn("Fehlertyp: permissions_error", message)
+                self.assertIn(hint, message)
+                for secret in ["secret-provider-message", "secret-header", "secret-reason", "dummy-key", "Authorization"]:
+                    self.assertNotIn(secret, message)
+                transport.assert_called_once()
+                self.assertEqual(json.loads(transport.call_args.args[0].data)["model"], "configured-model")
+                self.assertTrue(body.closed)
+
+    def test_http_missing_or_invalid_details_use_safe_fallback(self) -> None:
+        bodies = [
+            b"", b"not JSON secret-body", b"\xff", b"[]", b"null", b"{}",
+            b'{"error": null}', b'{"error": []}', b'{"error": {}}',
+            json.dumps({"error": {"code": 42, "type": ["permissions_error"]}}).encode(),
+            json.dumps({"error": {"code": "secret_identifier", "type": "secret_identifier"}}).encode(),
+            json.dumps({"error": {"code": "model_permission_blocked_org\nsecret-body", "type": False}}).encode(),
+            json.dumps({"error": {"code": "model_permission_blocked_org", "type": "permissions_error"},
+                        "padding": "x" * MAX_ERROR_BYTES}).encode(),
+        ]
+        for raw in bodies:
+            with self.subTest(body_length=len(raw)):
+                body = io.BytesIO(raw)
+                with patch.object(body, "read", wraps=body.read) as read:
+                    failure = error.HTTPError(API_URL, 403, "secret-reason", None, body)
+                    with patch("repo_assistant.generation.request.urlopen", side_effect=failure):
+                        with self.assertRaises(GenerationError) as raised:
+                            GroqClient("dummy-key", "configured-model").complete([])
+                    read.assert_called_once_with(MAX_ERROR_BYTES + 1)
+                message = str(raised.exception)
+                self.assertIn("fehlender Berechtigung", message)
+                self.assertIn("Diagnose: HTTP 403", message)
+                self.assertNotIn("Fehlercode:", message)
+                self.assertNotIn("Fehlertyp:", message)
+                self.assertNotIn("secret", message)
+                self.assertNotIn("dummy-key", message)
+
+        with patch("repo_assistant.generation.request.urlopen") as transport:
+            failure = error.HTTPError(API_URL, 403, "secret-reason", None, io.BytesIO())
+            with patch.object(failure, "read", side_effect=OSError("secret-read-error")):
+                transport.side_effect = failure
+                with self.assertRaisesRegex(GenerationError, "Diagnose: HTTP 403") as raised:
+                    GroqClient("dummy-key", "configured-model").complete([])
+                self.assertNotIn("secret-read-error", str(raised.exception))
+
+    def test_http_error_fields_are_validated_independently(self) -> None:
+        for fields, expected, missing in [
+            ({"code": "model_permission_blocked_project", "type": "secret-type"},
+             "Fehlercode: model_permission_blocked_project", "Fehlertyp:"),
+            ({"code": "secret-code", "type": "permissions_error"},
+             "Fehlertyp: permissions_error", "Fehlercode:"),
+        ]:
+            with self.subTest(fields=fields):
+                body = io.BytesIO(json.dumps({"error": fields}).encode())
+                failure = error.HTTPError(API_URL, 403, "Forbidden", None, body)
+                with patch("repo_assistant.generation.request.urlopen", side_effect=failure):
+                    with self.assertRaises(GenerationError) as raised:
+                        GroqClient("dummy-key", "configured-model").complete([])
+                self.assertIn(expected, str(raised.exception))
+                self.assertNotIn(missing, str(raised.exception))
+                self.assertNotIn("secret", str(raised.exception))
+
+    def test_terminal_http_error_keeps_passages_and_hides_secrets(self) -> None:
+        for code in ["model_permission_blocked_org", "model_permission_blocked_project", None]:
+            with self.subTest(code=code):
+                fields = {"message": "secret-provider-message"}
+                if code:
+                    fields.update(code=code, type="permissions_error")
+                body = io.BytesIO(json.dumps({"error": fields}).encode())
+                failure = error.HTTPError(API_URL, 403, "secret-reason", None, body)
+                output, errors = io.StringIO(), io.StringIO()
+                with patch("repo_assistant.generation.request.urlopen", side_effect=failure) as transport, \
+                     patch.object(cli.GroqClient, "from_environment", return_value=GroqClient("dummy-key", "configured-model")), \
+                     patch.object(sys, "argv", ["repo_assistant.cli", "--answer", "How do I install Requests with pip?"]), \
+                     redirect_stdout(output), redirect_stderr(errors):
+                    self.assertEqual(cli.main(), 1)
+                transport.assert_called_once()
+                self.assertIn("HTTP 403", errors.getvalue())
+                if code:
+                    self.assertIn(code, errors.getvalue())
+                self.assertIn("Gefundene Textstellen", output.getvalue())
+                self.assertIn(":L30-L39", output.getvalue())
+                self.assertIn("python -m pip install requests", output.getvalue())
+                for secret in ["secret-provider-message", "secret-reason", "dummy-key", "Authorization"]:
+                    self.assertNotIn(secret, output.getvalue() + errors.getvalue())
 
     def test_environment_requires_key_model_and_free_tier_confirmation(self) -> None:
         for values, expected in [

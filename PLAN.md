@@ -85,6 +85,10 @@ Der reproduzierbare Befehl `python -m repo_assistant.cli --evaluate` prüfte zue
 
 **Nachtrag am 30. November 2026:** Die 403-Meldung benennt nun fehlende Berechtigung, Console-Orte und die Grenzen von `GROQ_FREE_TIER_CONFIRMED=1`; sie gibt keine rohe Anbieterantwort aus. Der 402-Hinweis rät davon ab, einen bezahlten Tarif zu aktivieren. Der vollständige Offline-Testlauf nach diesen Änderungen bestand mit **34/34 Tests**. Es gab dabei keinen Netzwerk- oder Groq-Aufruf.
 
+**Diagnose am 1. Dezember 2026:** Der HTTP-Fehlerpfad liest nun eine begrenzte strukturierte Fehlerantwort und zeigt ausschließlich den numerischen HTTP-Status sowie bekannte `error.code`-/`error.type`-Kennungen aus einer festen Liste. Die Codes `model_permission_blocked_org` und `model_permission_blocked_project` unterscheiden Organisations- und Projektsperren. Fehlende, unbekannte, falsch typisierte, unlesbare oder übergroße Details führen weiterhin zur allgemeinen sicheren Meldung; API-Schlüssel, Header und rohe Fehlertexte werden nicht ausgegeben. Vier neue Offline-Tests prüfen die Sperrebenen, Rückfallfälle, unabhängige Feldprüfung und die Terminalausgabe mit erhaltenen Textstellen. Ein erneuter echter Groq-Aufruf oder eine Kontoänderung erfolgte nicht. Die konkrete Ursache des früheren 403 und der kostenlose Projektzugang bleiben offen.
+
+**Verifikation dieser Diagnose:** `.\.venv\Scripts\python.exe -m unittest discover -s tests -v` bestand mit **38/38 Tests**, einschließlich aller bisherigen M1–M5-Tests. `git diff --check` meldete keine Formatierungsfehler. Die Diagnosetests simulieren HTTP-Transport und Fehlerantworten vollständig offline.
+
 ## Meilenstein 4 — Mehrere öffentliche GitHub-Projekte
 
 **Lernziel** ist die nachvollziehbare Zuordnung von Wissen zu Repository, Datei und Version.

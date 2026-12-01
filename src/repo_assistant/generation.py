@@ -17,6 +17,15 @@ MAX_QUESTION_CHARS = 1_000
 MAX_COMPLETION_TOKENS = 500
 TIMEOUT_SECONDS = 30
 MAX_RESPONSE_BYTES = 262_144
+MAX_ERROR_BYTES = 8_192
+SAFE_ERROR_CODES = {
+    "model_permission_blocked_org": "Die Organisation sperrt dieses Modell.",
+    "model_permission_blocked_project": "Das Projekt sperrt dieses Modell.",
+    "model_not_found": "",
+    "model_decommissioned": "",
+    "model_terms_required": "",
+}
+SAFE_ERROR_TYPES = frozenset({"permissions_error", "invalid_request_error"})
 SOURCE_ID = re.compile(r"\bS\d+\b")
 
 SYSTEM_INSTRUCTION = (
@@ -33,7 +42,34 @@ SYSTEM_INSTRUCTION = (
 
 
 class GenerationError(Exception):
-    """A safe, user-facing failure message without provider response contents."""
+    """A user-facing failure with only explicitly allowed provider identifiers."""
+
+
+def safe_http_diagnostic(failure: error.HTTPError) -> str:
+    """Read a bounded JSON body; never echo arbitrary provider values or messages."""
+    status = failure.code
+    details = [f"HTTP {status}"] if type(status) is int and 100 <= status <= 599 else []
+    try:
+        with failure:
+            raw = failure.read(MAX_ERROR_BYTES + 1)
+        if len(raw) > MAX_ERROR_BYTES:
+            return "; ".join(details)
+        payload = json.loads(raw.decode("utf-8"))
+        provider_error = payload.get("error") if isinstance(payload, dict) else None
+        if not isinstance(provider_error, dict):
+            return "; ".join(details)
+        code = provider_error.get("code")
+        kind = provider_error.get("type")
+        # A syntax check alone could still expose a secret placed in these fields.
+        if isinstance(code, str) and code in SAFE_ERROR_CODES:
+            details.append(f"Fehlercode: {code}")
+            if status == 403 and SAFE_ERROR_CODES[code]:
+                details.append(SAFE_ERROR_CODES[code])
+        if isinstance(kind, str) and kind in SAFE_ERROR_TYPES:
+            details.append(f"Fehlertyp: {kind}")
+    except (OSError, UnicodeError, ValueError, TypeError, RecursionError):
+        pass  # Diagnosis must not replace the original safe HTTP failure message.
+    return "; ".join(details)
 
 
 class CompletionClient(Protocol):
@@ -181,6 +217,9 @@ class GroqClient:
                 429: "Groq meldet ein Rate-Limit oder ausgeschöpftes Free-Kontingent. Versuche es später erneut.",
             }
             message = messages_by_status.get(exc.code, "Groq ist derzeit nicht erreichbar oder hat die Anfrage abgelehnt.")
+            diagnostic = safe_http_diagnostic(exc)
+            if diagnostic:
+                message = f"{message} Diagnose: {diagnostic}"
             raise GenerationError(message) from None
         except (TimeoutError, socket.timeout):
             raise GenerationError("Groq hat nicht innerhalb von 30 Sekunden geantwortet.") from None
